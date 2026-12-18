@@ -15,6 +15,66 @@ import {
 } from './maritime';
 import { fetchUSNIFleetReport, mergeUSNIWithAIS } from './usni-fleet';
 
+
+
+
+async function fetchRelayAisVessels(): Promise<void> {
+  console.log(
+    '[Military Relay START] using same-origin AIS proxy'
+  );
+
+  try {
+    const response = await fetch(
+      '/ais-relay/ais/snapshot?candidates=true',
+      {
+        headers: {
+          Accept: 'application/json',
+        },
+      }
+    );
+
+    if (!response.ok) {
+      console.warn(
+        '[Military Vessels] AIS relay HTTP',
+        response.status
+      );
+      return;
+    }
+
+    const payload = await response.json();
+
+    // AIS relay returns military candidates in candidateReports when
+    // ?candidates=true. Keep vessels as a backward-compatible fallback.
+    const vessels = Array.isArray(payload.candidateReports)
+      ? payload.candidateReports
+      : (Array.isArray(payload.vessels) ? payload.vessels : []);
+    console.log(
+    '[Military Relay] received AIS vessels:',
+    vessels.length
+    );
+
+    for (const vessel of vessels) {
+      processAisPosition({
+        mmsi: String(vessel.mmsi),
+        name: vessel.name || '',
+        lat: Number(vessel.lat),
+        lon: Number(vessel.lon),
+        heading: vessel.heading,
+        speed: vessel.speed,
+        course: vessel.course,
+        shipType: vessel.shipType,
+      });
+    }
+
+  } catch (error) {
+    console.warn(
+      '[Military Vessels] Relay fetch failed',
+      error
+    );
+  }
+}
+
+
 // Cache for API responses
 let vesselCache: { data: MilitaryVessel[]; timestamp: number } | null = null;
 
@@ -344,9 +404,12 @@ function processAisPosition(data: AisPositionData): void {
   const aisType = data.shipType ? getVesselTypeFromAis(data.shipType) : undefined;
 
   // Determine if we should track this vessel
-  const isMilitary = knownVessel || mmsiAnalysis.isPotentialMilitary || aisType;
-
-  if (!isMilitary) return;
+  console.log(
+  '[Military Relay] checking vessel:',
+  mmsi,
+  name,
+  data.shipType
+  );
 
   messageCount++;
 
@@ -568,6 +631,7 @@ export async function fetchMilitaryVessels(): Promise<{
 }> {
 
   return breaker.execute(async () => {
+      await fetchRelayAisVessels();
     let vessels: MilitaryVessel[] = [];
 
     // Check cache first, but still run USNI merge so output is consistent.

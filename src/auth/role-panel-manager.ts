@@ -928,20 +928,16 @@ window.addEventListener(
   "rasadyar:open-alert-center",
   async () => {
 
-    const { OrefSirensPanel } =
-      await import("../components/OrefSirensPanel");
-
-    const { createLegacyPanelComponent } =
-      await import("../components/LegacyPanelAdapter");
-
-    const OrefSirensPanelView =
-      createLegacyPanelComponent(
-        () => new OrefSirensPanel()
+    const {
+      default: AlertCenterPanel,
+    } =
+      await import(
+        "../components/AlertCenterPanel"
       );
 
     renderPanel(
       "مرکز هشدارها",
-      OrefSirensPanelView,
+      AlertCenterPanel,
       "analysis.view"
     );
   }

@@ -187,7 +187,15 @@ function registerSidecarAllowedPrivateFetchOrigins(port, extraOrigins = []) {
 }
 
 function isAllowedPrivateSidecarFetch(url) {
-  return sidecarAllowedPrivateFetchOrigins.has(url.origin);
+  if (sidecarAllowedPrivateFetchOrigins.has(url.origin)) return true;
+
+  // Docker-internal AIS relay is a trusted service endpoint.
+  // Keep the SSRF boundary intact for every other private destination.
+  return (
+    url.protocol === 'http:' &&
+    url.hostname === 'ais-relay' &&
+    (url.port || '80') === '3004'
+  );
 }
 
 async function assertSafeSidecarFetchUrl(url) {
@@ -278,7 +286,16 @@ globalThis.fetch = async function ipv4Fetch(input, init) {
       // Catches a peer that accepts the connection and then goes silent
       // forever (no error, no close, no data) -- the only stall shape none
       // of the listeners above ever observe.
-      req.setTimeout(_upstreamIdleTimeoutMs, () => {
+      // Local Ollama may take longer than the default idle timeout
+      // before returning its first response bytes.
+      const isLocalOllamaRequest =
+        requestOptions.hostname === 'ollama' &&
+        Number(requestOptions.port) === 11434;
+      const idleTimeoutMs = isLocalOllamaRequest
+        ? 90_000
+        : _upstreamIdleTimeoutMs;
+
+      req.setTimeout(idleTimeoutMs, () => {
         req.destroy();
         settle(reject, new Error('upstream request idle-timed out'));
       });
@@ -801,8 +818,11 @@ function resolveConfig(options = {}) {
   // allowPrivateRemoteBase: no env-var path, so production startup can't
   // widen the SSRF boundary by accident.
   const allowPrivateFetchOrigins = Array.isArray(options.allowPrivateFetchOrigins)
-    ? options.allowPrivateFetchOrigins.filter((o) => typeof o === 'string' && o.length > 0)
-    : [];
+  ? options.allowPrivateFetchOrigins.filter((o) => typeof o === 'string' && o.length > 0)
+  : String(process.env.ALLOW_PRIVATE_FETCH_ORIGINS ?? '')
+      .split(',')
+      .map((o) => o.trim())
+      .filter(Boolean);
   const logger = options.logger ?? console;
   if (mode === 'docker' && requestedFallback) {
     logger.warn('[local-api] Cloud fallback disabled in Docker mode (self-hosted instances must not proxy to api.worldmonitor.app)');
@@ -1613,46 +1633,161 @@ async function dispatch(requestUrl, req, routes, context) {
     return json({ error: 'YouTube live detection unavailable' }, 503);
   }
 
-  // RSS proxy — fetch public feeds with SSRF protection
+  // RSS proxy — fetch public feeds with SSRF protection.
+  //
+  // Some RSS providers (notably Google News) respond with one or more
+  // HTTP redirects before returning the final XML document.  The local
+  // fetchWithTimeout() intentionally does not follow redirects because
+  // every destination must be revalidated against the SSRF policy.
   if (requestUrl.pathname === '/api/rss-proxy') {
     const feedUrl = requestUrl.searchParams.get('url');
     if (!feedUrl) return json({ error: 'Missing url parameter' }, 400);
 
-    // SSRF protection: block private IPs, reserved ranges, and DNS rebinding
-    const safety = await isSafeUrl(feedUrl);
-    if (!safety.safe) {
-      context.logger.warn(`[local-api] rss-proxy SSRF blocked: ${safety.reason} (url=${feedUrl})`);
-      return json({ error: safety.reason }, 403);
-    }
+    const redirectStatuses = new Set([301, 302, 303, 307, 308]);
+    const maxRedirects = 5;
+
+    let currentUrl = feedUrl;
 
     try {
-      const parsed = new URL(feedUrl);
-      // Pin to an address validated by isSafeUrl() so the actual TCP
-      // connection goes to the same IP and family we checked, closing
-      // the TOCTOU DNS-rebinding window for IPv4 and IPv6-only feeds.
-      const pinned = pickPinnedAddress(safety.resolvedAddresses);
-      if (!pinned) {
-        context.logger.warn(`[local-api] rss-proxy SSRF blocked: no validated address (url=${feedUrl})`);
-        return json({ error: 'Could not resolve hostname' }, 403);
+      for (
+        let redirectCount = 0;
+        redirectCount <= maxRedirects;
+        redirectCount += 1
+      ) {
+        // Revalidate EVERY hop.  This keeps redirects from being used
+        // to pivot the RSS proxy toward localhost/private networks.
+        const safety = await isSafeUrl(currentUrl);
+
+        if (!safety.safe) {
+          context.logger.warn(
+            `[local-api] rss-proxy SSRF blocked: ${safety.reason} (url=${currentUrl})`,
+          );
+          return json({ error: safety.reason }, 403);
+        }
+
+        const parsed = new URL(currentUrl);
+
+        // Pin the actual TCP connection to an address that passed the
+        // safety check, preserving the DNS-rebinding protection.
+        const pinned = pickPinnedAddress(safety.resolvedAddresses);
+
+        if (!pinned) {
+          context.logger.warn(
+            `[local-api] rss-proxy SSRF blocked: no validated address (url=${currentUrl})`,
+          );
+          return json({ error: 'Could not resolve hostname' }, 403);
+        }
+
+        const response = await fetchWithTimeout(
+          currentUrl,
+          {
+            headers: {
+              'User-Agent': CHROME_UA,
+              'Accept': 'application/rss+xml, application/xml, text/xml, */*',
+              'Accept-Language': 'fa-IR,fa;q=0.9,en-US;q=0.7,en;q=0.6',
+            },
+            resolvedAddress: pinned.address,
+            resolvedFamily: pinned.family,
+          },
+          parsed.hostname.includes('news.google.com')
+            ? 20000
+            : 12000,
+        );
+
+        // Normal final RSS/XML response.
+        if (!redirectStatuses.has(response.status)) {
+          const contentType =
+            response.headers?.get?.('content-type') ||
+            'application/xml';
+
+          const rssBody = await response.text();
+
+          return new Response(
+            rssBody || '',
+            {
+              status: response.status,
+              headers: {
+                'content-type': contentType,
+              },
+            },
+          );
+        }
+
+        if (redirectCount >= maxRedirects) {
+          context.logger.warn(
+            `[local-api] rss-proxy too many redirects (url=${currentUrl})`,
+          );
+
+          return json(
+            {
+              error: 'Too many feed redirects',
+              url: currentUrl,
+            },
+            502,
+          );
+        }
+
+        const location =
+          response.headers.get('location');
+
+        if (!location) {
+          context.logger.warn(
+            `[local-api] rss-proxy redirect without Location header (url=${currentUrl})`,
+          );
+
+          return json(
+            {
+              error: 'Feed redirect missing Location header',
+              url: currentUrl,
+            },
+            502,
+          );
+        }
+
+        const nextUrl =
+          new URL(
+            location,
+            currentUrl,
+          );
+
+        context.logger.log(
+          `[local-api] rss-proxy redirect ${response.status}: ${parsed.hostname} -> ${nextUrl.hostname}`,
+        );
+
+        currentUrl =
+          nextUrl.toString();
       }
-      const response = await fetchWithTimeout(feedUrl, {
-        headers: {
-          'User-Agent': CHROME_UA,
-          'Accept': 'application/rss+xml, application/xml, text/xml, */*',
-          'Accept-Language': 'en-US,en;q=0.9',
+
+      return json(
+        {
+          error: 'Feed redirect resolution failed',
+          url: currentUrl,
         },
-        resolvedAddress: pinned.address,
-        resolvedFamily: pinned.family,
-      }, parsed.hostname.includes('news.google.com') ? 20000 : 12000);
-      const contentType = response.headers?.get?.('content-type') || 'application/xml';
-      const rssBody = await response.text();
-      return new Response(rssBody || '', {
-        status: response.status,
-        headers: { 'content-type': contentType },
-      });
+        502,
+      );
+
     } catch (e) {
-      const isTimeout = e.name === 'AbortError' || e.message?.includes('timeout');
-      return json({ error: isTimeout ? 'Feed timeout' : 'Failed to fetch feed', url: feedUrl }, isTimeout ? 504 : 502);
+      const isTimeout =
+        e.name === 'AbortError' ||
+        e.message?.includes('timeout') ||
+        e.message?.includes('timed out');
+
+      context.logger.warn(
+        `[local-api] rss-proxy failed: ${e.message} (url=${currentUrl})`,
+      );
+
+      return json(
+        {
+          error: isTimeout
+            ? 'Feed timeout'
+            : 'Failed to fetch feed',
+
+          url: currentUrl,
+        },
+        isTimeout
+          ? 504
+          : 502,
+      );
     }
   }
 

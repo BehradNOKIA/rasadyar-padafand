@@ -419,7 +419,78 @@ const deployResponse =
     );
   }
 
+  /*
+     =====================================================
+     Superadmin deploy status
+     =====================================================
+  */
 
+  if (
+    method === 'GET' &&
+    parts.length === 2 &&
+    parts[0] === 'system' &&
+    parts[1] === 'update-status'
+  ) {
+
+    const actor =
+      await requireSession(request);
+
+
+    if (
+      actor.role !== 'superadmin'
+    ) {
+      throw new RasadyarAuthError(
+        'forbidden',
+        403,
+      );
+    }
+
+
+    const hookUrl =
+      process.env.RASADYAR_DEPLOY_HOOK_URL ?? '';
+
+
+    if (!hookUrl) {
+      throw new RasadyarAuthError(
+        'deploy-hook-not-configured',
+        503,
+      );
+    }
+
+
+    const statusUrl =
+      hookUrl.replace(
+        '/update',
+        '/update-status',
+      );
+
+
+    const statusResponse =
+      await fetch(
+        statusUrl,
+      );
+
+
+    if (!statusResponse.ok) {
+      throw new RasadyarAuthError(
+        'deploy-status-failed',
+        502,
+      );
+    }
+
+
+    const status =
+      await statusResponse.json();
+
+
+    return json(
+      200,
+      {
+        ok: true,
+        ...status
+      },
+    );
+  }
 
   if (
     method === 'GET' &&

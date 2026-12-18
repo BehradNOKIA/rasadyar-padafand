@@ -76,15 +76,42 @@ export class PizzIntIndicator {
     const locationsEl = this.element.querySelector('.pizzint-locations') as HTMLElement;
     const updatedEl = this.element.querySelector('.pizzint-updated') as HTMLElement;
 
-    const color = DEFCON_COLORS[this.status.defconLevel] || '#888';
-    defconEl.textContent = t('components.pizzint.defcon', { level: String(this.status.defconLevel) });
+    const hasLiveActivityData = this.status.locations.some(
+      loc =>
+        !loc.is_closed_now &&
+        loc.data_source !== 'NO_DATA' &&
+        loc.data_source !== 'PPA_BASELINE'
+    );
+
+    const hasHistoricalBaseline = this.status.locations.some(
+      loc =>
+        !loc.is_closed_now &&
+        loc.data_source === 'PPA_BASELINE'
+    );
+
+    const color = hasLiveActivityData
+      ? (DEFCON_COLORS[this.status.defconLevel] || '#888')
+      : '#888';
+
     defconEl.style.background = color;
-    // Black on every DEFCON hue clears WCAG AA 4.5:1 (green #2d8a6e→4.97:1,
-    // blue #00aaff→8.2:1); white failed on levels 4–5 (4.22:1 / 2.56:1).
     defconEl.style.color = '#000';
 
-    scoreEl.textContent = `${this.status.aggregateActivity}%`;
-    labelEl.textContent = this.getDefconLabel(this.status.defconLevel);
+    if (hasLiveActivityData) {
+      defconEl.textContent = t('components.pizzint.defcon', {
+        level: String(this.status.defconLevel)
+      });
+      scoreEl.textContent = `${this.status.aggregateActivity}%`;
+      labelEl.textContent = this.getDefconLabel(this.status.defconLevel);
+    } else if (hasHistoricalBaseline) {
+      defconEl.textContent = 'BASELINE';
+      scoreEl.textContent = '--';
+      labelEl.textContent = 'داده زنده موجود نیست؛ الگوی تاریخی نمایش داده می‌شود';
+    } else {
+      defconEl.textContent = 'DEFCON --';
+      scoreEl.textContent = '--';
+      labelEl.textContent = 'داده کافی برای ارزیابی فعالیت موجود نیست';
+    }
+
     labelEl.style.color = color;
 
     replaceChildren(locationsEl,
@@ -119,8 +146,9 @@ export class PizzIntIndicator {
     );
   }
 
-  private getStatusClass(loc: { is_closed_now: boolean; is_spike: boolean; current_popularity: number }): string {
+  private getStatusClass(loc: { is_closed_now: boolean; is_spike: boolean; current_popularity: number; data_source: string }): string {
     if (loc.is_closed_now) return 'closed';
+    if (loc.data_source === 'NO_DATA') return 'closed';
     if (loc.is_spike) return 'spike';
     if (loc.current_popularity >= 70) return 'high';
     if (loc.current_popularity >= 40) return 'elevated';
@@ -128,8 +156,12 @@ export class PizzIntIndicator {
     return 'quiet';
   }
 
-  private getStatusLabel(loc: { is_closed_now: boolean; is_spike: boolean; current_popularity: number }): string {
+  private getStatusLabel(loc: { is_closed_now: boolean; is_spike: boolean; current_popularity: number; data_source: string }): string {
     if (loc.is_closed_now) return t('components.pizzint.statusClosed');
+    if (loc.data_source === 'NO_DATA') return 'داده موجود نیست';
+    if (loc.data_source === 'PPA_BASELINE') {
+      return `الگوی تاریخی – غیرزنده ${loc.current_popularity}%`;
+    }
     if (loc.is_spike) return `${t('components.pizzint.statusSpike')} ${loc.current_popularity}%`;
     if (loc.current_popularity >= 70) return `${t('components.pizzint.statusHigh')} ${loc.current_popularity}%`;
     if (loc.current_popularity >= 40) return `${t('components.pizzint.statusElevated')} ${loc.current_popularity}%`;

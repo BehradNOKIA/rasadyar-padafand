@@ -91,6 +91,7 @@ const premiumNewsClient = new NewsServiceClient(getRpcBaseUrl(), {
 // plain newsClient, which the server allows for non-premium callers.
 configureSummarizeGate(() => hasPremiumAccess());
 const summaryBreaker = createCircuitBreaker<SummarizeArticleResponse>({ name: 'News Summarization', cacheTtlMs: 0 });
+const translationBreaker = createCircuitBreaker<SummarizeArticleResponse>({ name: 'News Translation', cacheTtlMs: 0 });
 
 const summaryResultBreaker = createCircuitBreaker<SummarizationResult | null>({
   name: 'SummaryResult',
@@ -426,7 +427,7 @@ export async function translateText(
 
     onProgress?.(i + 1, totalSteps, `Translating with ${providerDef.label}...`);
     try {
-      const resp = await summaryBreaker.execute(async () => {
+      const resp = await translationBreaker.execute(async () => {
         return newsClient.summarizeArticle({
           provider: providerDef.provider,
           headlines: [text],

@@ -107,6 +107,16 @@ const SOURCE_DOMAIN_MATCHERS = [
 // Keep ambiguous structured providers explicit so a new unmatched provider
 // fails the build instead of silently becoming "geopolitics".
 const SOURCE_DOMAIN_OVERRIDES = new Map([
+  ['api.open-meteo.com', 'environment'],
+  // Iranian domestic news publishers
+  ['www.asriran.com', 'news'],
+  ['www.hamshahrionline.ir', 'news'],
+  ['www.irib-news.ir', 'news'],
+  ['www.irna.ir', 'news'],
+  ['www.isna.ir', 'news'],
+  ['www.khabaronline.ir', 'news'],
+  ['www.mehrnews.com', 'news'],
+  ['Pentagon Pizza Alert', 'geopolitics'],
   ['Alberta Emergency Alert', 'environment'],
   ['B.C. Evacuation Orders and Alerts', 'environment'],
   ['SaskAlert', 'environment'],

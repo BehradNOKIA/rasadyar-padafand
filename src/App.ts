@@ -1172,6 +1172,866 @@ export class App {
         localStorage.setItem(PANEL_PRUNE_KEY, 'done');
       }
 
+      /*
+       * Rasadyar cleanup v1
+       *
+       * These WorldMonitor-oriented panels are intentionally disabled in the
+       * Rasadyar full/geopolitical surface. Keep source files intact so the
+       * change remains reversible, but remove them from saved dashboard
+       * layouts and force their saved enabled state to false.
+       */
+      const RASADYAR_PANEL_CLEANUP_KEY =
+        'rasadyar-panel-cleanup-v1';
+
+      if (
+        currentVariant === 'full' &&
+        !localStorage.getItem(
+          RASADYAR_PANEL_CLEANUP_KEY
+        )
+      ) {
+        const rasadyarDisabledPanels =
+          new Set<string>([
+          'stock-analysis',
+          'stock-backtest',
+          'daily-market-brief',
+          'finance',
+          'crypto',
+          'heatmap',
+          'layoffs',
+          'fear-greed',
+          'aaii-sentiment',
+          'market-breadth',
+          'news-market-correlation',
+          'yield-curve',
+          'earnings-calendar',
+          'economic-calendar',
+          'cot-positioning',
+          'liquidity-shifts',
+          'positioning-247',
+          'gold-intelligence',
+          'etf-flows',
+          'stablecoins',
+          'wsb-ticker-scanner',
+          'national-debt',
+          'market-implications',
+          'bigmac',
+          'grocery-basket',
+          ]);
+
+        let settingsChanged =
+          false;
+
+        for (
+          const key of
+          rasadyarDisabledPanels
+        ) {
+          const current =
+            panelSettings[key];
+
+          if (
+            current &&
+            current.enabled
+          ) {
+            panelSettings[key] = {
+              ...current,
+              enabled:
+                false,
+            };
+
+            settingsChanged =
+              true;
+          }
+        }
+
+        if (
+          settingsChanged
+        ) {
+          saveToStorage(
+            STORAGE_KEYS.panels,
+            panelSettings
+          );
+        }
+
+        for (
+          const orderKey of
+          [
+            PANEL_ORDER_KEY,
+            PANEL_ORDER_KEY +
+              '-bottom-set',
+            PANEL_ORDER_KEY +
+              '-bottom',
+          ]
+        ) {
+          try {
+            const raw =
+              localStorage.getItem(
+                orderKey
+              );
+
+            if (
+              !raw
+            ) {
+              continue;
+            }
+
+            const arr =
+              JSON.parse(
+                raw
+              );
+
+            if (
+              !Array.isArray(
+                arr
+              )
+            ) {
+              continue;
+            }
+
+            const filtered =
+              arr.filter(
+                (
+                  key:
+                    string
+                ) =>
+                  !rasadyarDisabledPanels.has(
+                    key
+                  )
+              );
+
+            if (
+              filtered.length !==
+              arr.length
+            ) {
+              localStorage.setItem(
+                orderKey,
+                JSON.stringify(
+                  filtered
+                )
+              );
+            }
+
+          } catch {
+            localStorage.removeItem(
+              orderKey
+            );
+          }
+        }
+
+        localStorage.setItem(
+          RASADYAR_PANEL_CLEANUP_KEY,
+          'done'
+        );
+
+        console.log(
+          '[App] Rasadyar cleanup v1: disabled non-operational panels'
+        );
+      }
+
+
+      /*
+       * Rasadyar panel whitelist v2
+       *
+       * Keep only operational Rasadyar panels on the FULL
+       * geopolitical surface. Source files remain intact.
+       */
+      const RASADYAR_PANEL_WHITELIST_KEY =
+        'rasadyar-panel-whitelist-v2';
+
+      if (
+        currentVariant === 'full' &&
+        !localStorage.getItem(
+          RASADYAR_PANEL_WHITELIST_KEY
+        )
+      ) {
+        const rasadyarAllowedPanels =
+          new Set<string>([
+          'airline-intel',
+          'cascade',
+          'cii',
+          'cross-source-signals',
+          'defense-patents',
+          'disaster-correlation',
+          'disease-outbreaks',
+          'displacement',
+          'economic-correlation',
+          'energy',
+          'energy-disruptions',
+          'escalation-correlation',
+          'forecast',
+          'fuel-shortages',
+          'gdelt-intel',
+          'hormuz-tracker',
+          'insights',
+          'intel',
+          'internet-disruptions',
+          'live-news',
+          'iran-live-news',
+          'map',
+          'middleeast',
+          'military-correlation',
+          'monitors',
+          'pipeline-status',
+          'population-exposure',
+          'radiation-watch',
+          'sanctions-pressure',
+          'satellite-fires',
+          'security-advisories',
+          'storage-facility-map',
+          'strategic-posture',
+          'strategic-risk',
+          'supply-chain',
+          'telegram-intel',
+          'thermal-escalation',
+          'threat-timeline',
+          'ucdp-events',
+          'x-intel',
+          ]);
+
+        const isRasadyarAllowedPanel =
+          (
+            key:
+              string
+          ): boolean =>
+            rasadyarAllowedPanels.has(
+              key
+            ) ||
+            key ===
+              'runtime-config' ||
+            key.startsWith(
+              'cw-'
+            ) ||
+            key.startsWith(
+              'mcp-'
+            );
+
+        let settingsChanged =
+          false;
+
+        for (
+          const [
+            key,
+            current,
+          ] of
+          Object.entries(
+            panelSettings
+          )
+        ) {
+          if (
+            isRasadyarAllowedPanel(
+              key
+            )
+          ) {
+            continue;
+          }
+
+          if (
+            current?.enabled
+          ) {
+            panelSettings[key] = {
+              ...current,
+              enabled:
+                false,
+            };
+
+            settingsChanged =
+              true;
+          }
+        }
+
+        if (
+          settingsChanged
+        ) {
+          saveToStorage(
+            STORAGE_KEYS.panels,
+            panelSettings
+          );
+        }
+
+        for (
+          const orderKey of
+          [
+            PANEL_ORDER_KEY,
+            PANEL_ORDER_KEY +
+              '-bottom-set',
+            PANEL_ORDER_KEY +
+              '-bottom',
+          ]
+        ) {
+          try {
+            const raw =
+              localStorage.getItem(
+                orderKey
+              );
+
+            if (
+              !raw
+            ) {
+              continue;
+            }
+
+            const arr =
+              JSON.parse(
+                raw
+              );
+
+            if (
+              !Array.isArray(
+                arr
+              )
+            ) {
+              continue;
+            }
+
+            const filtered =
+              arr.filter(
+                (
+                  key:
+                    string
+                ) =>
+                  isRasadyarAllowedPanel(
+                    key
+                  )
+              );
+
+            if (
+              filtered.length !==
+              arr.length
+            ) {
+              localStorage.setItem(
+                orderKey,
+                JSON.stringify(
+                  filtered
+                )
+              );
+            }
+
+          } catch {
+            localStorage.removeItem(
+              orderKey
+            );
+          }
+        }
+
+        localStorage.setItem(
+          RASADYAR_PANEL_WHITELIST_KEY,
+          'done'
+        );
+
+        console.log(
+          '[App] Rasadyar panel whitelist v2 applied'
+        );
+      }
+
+      /*
+       * Rasadyar operational core v3
+       *
+       * Strict whitelist:
+       * every non-core dashboard panel is disabled and removed
+       * from the stored layout.
+       */
+      const RASADYAR_CORE_PANELS_KEY =
+        'rasadyar-core-panels-v3';
+
+      if (
+        currentVariant === 'full' &&
+        !localStorage.getItem(
+          RASADYAR_CORE_PANELS_KEY
+        )
+      ) {
+        const rasadyarCorePanels =
+          new Set<string>([
+          'cascade',
+          'cii',
+          'cross-source-signals',
+          'energy-disruptions',
+          'escalation-correlation',
+          'gdelt-intel',
+          'hormuz-tracker',
+          'live-news',
+          'iran-live-news',
+          'map',
+          'military-correlation',
+          'radiation-watch',
+          'sanctions-pressure',
+          'security-advisories',
+          'strategic-posture',
+          'strategic-risk',
+          'threat-timeline',
+          'ucdp-events',
+          ]);
+
+        const isCorePanel =
+          (
+            key:
+              string
+          ): boolean =>
+            rasadyarCorePanels.has(
+              key
+            ) ||
+            (
+              isDesktopApp &&
+              key ===
+                'runtime-config'
+            );
+
+        let settingsChanged =
+          false;
+
+        for (
+          const [
+            key,
+            current,
+          ] of
+          Object.entries(
+            panelSettings
+          )
+        ) {
+          if (
+            isCorePanel(
+              key
+            )
+          ) {
+            continue;
+          }
+
+          if (
+            current?.enabled
+          ) {
+            panelSettings[key] = {
+              ...current,
+              enabled:
+                false,
+            };
+
+            settingsChanged =
+              true;
+          }
+        }
+
+        if (
+          settingsChanged
+        ) {
+          saveToStorage(
+            STORAGE_KEYS.panels,
+            panelSettings
+          );
+        }
+
+        for (
+          const orderKey of
+          [
+            PANEL_ORDER_KEY,
+            PANEL_ORDER_KEY +
+              '-bottom-set',
+            PANEL_ORDER_KEY +
+              '-bottom',
+          ]
+        ) {
+          try {
+            const raw =
+              localStorage.getItem(
+                orderKey
+              );
+
+            if (
+              !raw
+            ) {
+              continue;
+            }
+
+            const arr =
+              JSON.parse(
+                raw
+              );
+
+            if (
+              !Array.isArray(
+                arr
+              )
+            ) {
+              continue;
+            }
+
+            const filtered =
+              arr.filter(
+                (
+                  key:
+                    string
+                ) =>
+                  isCorePanel(
+                    key
+                  )
+              );
+
+            localStorage.setItem(
+              orderKey,
+              JSON.stringify(
+                filtered
+              )
+            );
+
+          } catch {
+            localStorage.removeItem(
+              orderKey
+            );
+          }
+        }
+
+        localStorage.setItem(
+          RASADYAR_CORE_PANELS_KEY,
+          'done'
+        );
+
+        console.log(
+          '[App] Rasadyar operational core v3 applied'
+        );
+      }
+
+
+      /*
+       * Rasadyar restore Intel Feed v4
+       *
+       * v3 was too strict and disabled the primary categorized
+       * intelligence/news feed. Restore it for existing users.
+       */
+      const RASADYAR_RESTORE_INTEL_KEY =
+        'rasadyar-restore-intel-v4';
+
+      if (
+        currentVariant === 'full' &&
+        !localStorage.getItem(
+          RASADYAR_RESTORE_INTEL_KEY
+        )
+      ) {
+        if (
+          panelSettings['intel']
+        ) {
+          panelSettings['intel'] = {
+            ...panelSettings['intel'],
+            enabled: true,
+          };
+        } else {
+          panelSettings['intel'] = {
+            name: 'Intel Feed',
+            enabled: true,
+            priority: 1,
+          };
+        }
+
+        saveToStorage(
+          STORAGE_KEYS.panels,
+          panelSettings
+        );
+
+        try {
+          const raw =
+            localStorage.getItem(
+              PANEL_ORDER_KEY
+            );
+
+          if (raw) {
+            const order =
+              JSON.parse(raw);
+
+            if (
+              Array.isArray(order) &&
+              !order.includes('intel')
+            ) {
+              const liveNewsIndex =
+                order.indexOf(
+                  'live-news'
+                );
+
+              if (
+                liveNewsIndex >= 0
+              ) {
+                order.splice(
+                  liveNewsIndex + 1,
+                  0,
+                  'intel'
+                );
+              } else {
+                order.unshift(
+                  'intel'
+                );
+              }
+
+              localStorage.setItem(
+                PANEL_ORDER_KEY,
+                JSON.stringify(
+                  order
+                )
+              );
+            }
+          }
+        } catch {
+          // Default layout will recover automatically.
+        }
+
+        localStorage.setItem(
+          RASADYAR_RESTORE_INTEL_KEY,
+          'done'
+        );
+
+        console.log(
+          '[App] Restored Rasadyar Intel Feed'
+        );
+      }
+
+
+      /*
+       * Rasadyar restore Threat Timeline v5
+       *
+       * Restore the primary severity-categorized threat/news panel
+       * accidentally removed by the strict v3 whitelist.
+       * Also undo the mistaken Intel Feed restoration from v4.
+       */
+      const RASADYAR_RESTORE_THREAT_TIMELINE_KEY =
+        'rasadyar-restore-threat-timeline-v5';
+
+      if (
+        currentVariant === 'full' &&
+        !localStorage.getItem(
+          RASADYAR_RESTORE_THREAT_TIMELINE_KEY
+        )
+      ) {
+
+        if (
+          panelSettings['threat-timeline']
+        ) {
+          panelSettings['threat-timeline'] = {
+            ...panelSettings['threat-timeline'],
+            enabled: true,
+          };
+        } else {
+          panelSettings['threat-timeline'] = {
+            name: 'Threat Timeline',
+            enabled: true,
+            priority: 1,
+          };
+        }
+
+        if (
+          panelSettings['intel']
+        ) {
+          panelSettings['intel'] = {
+            ...panelSettings['intel'],
+            enabled: false,
+          };
+        }
+
+        saveToStorage(
+          STORAGE_KEYS.panels,
+          panelSettings
+        );
+
+        try {
+          const raw =
+            localStorage.getItem(
+              PANEL_ORDER_KEY
+            );
+
+          if (raw) {
+            const parsed =
+              JSON.parse(
+                raw
+              );
+
+            if (
+              Array.isArray(
+                parsed
+              )
+            ) {
+
+              let order =
+                parsed.filter(
+                  (
+                    key:
+                      string
+                  ) =>
+                    key !==
+                    'intel' &&
+                    key !==
+                    'threat-timeline'
+                );
+
+              const liveNewsIndex =
+                order.indexOf(
+                  'live-news'
+                );
+
+              if (
+                liveNewsIndex >= 0
+              ) {
+                order.splice(
+                  liveNewsIndex + 1,
+                  0,
+                  'threat-timeline'
+                );
+              } else {
+                order.unshift(
+                  'threat-timeline'
+                );
+              }
+
+              localStorage.setItem(
+                PANEL_ORDER_KEY,
+                JSON.stringify(
+                  order
+                )
+              );
+            }
+          }
+
+        } catch {
+          // Default layout can rebuild safely.
+        }
+
+        for (
+          const orderKey of
+          [
+            PANEL_ORDER_KEY +
+              '-bottom-set',
+            PANEL_ORDER_KEY +
+              '-bottom',
+          ]
+        ) {
+          try {
+            const raw =
+              localStorage.getItem(
+                orderKey
+              );
+
+            if (
+              !raw
+            ) {
+              continue;
+            }
+
+            const arr =
+              JSON.parse(
+                raw
+              );
+
+            if (
+              Array.isArray(
+                arr
+              )
+            ) {
+              localStorage.setItem(
+                orderKey,
+                JSON.stringify(
+                  arr.filter(
+                    (
+                      key:
+                        string
+                    ) =>
+                      key !==
+                      'intel'
+                  )
+                )
+              );
+            }
+
+          } catch {
+            localStorage.removeItem(
+              orderKey
+            );
+          }
+        }
+
+        localStorage.setItem(
+          RASADYAR_RESTORE_THREAT_TIMELINE_KEY,
+          'done'
+        );
+
+        console.log(
+          '[App] Restored Threat Timeline and disabled mistaken Intel Feed'
+        );
+      }
+
+
+      /*
+       * Rasadyar Iran Live News v6
+       * Enable dedicated Iran-only live news panel.
+       */
+      const RASADYAR_IRAN_LIVE_NEWS_KEY =
+        'rasadyar-iran-live-news-v6';
+
+      if (
+        currentVariant === 'full' &&
+        !localStorage.getItem(
+          RASADYAR_IRAN_LIVE_NEWS_KEY
+        )
+      ) {
+        panelSettings['iran-live-news'] = {
+          ...(panelSettings['iran-live-news'] || {
+            name: 'اخبار لحظه‌ای ایران',
+            priority: 1,
+          }),
+          enabled: true,
+        };
+
+        saveToStorage(
+          STORAGE_KEYS.panels,
+          panelSettings
+        );
+
+        try {
+          const raw =
+            localStorage.getItem(
+              PANEL_ORDER_KEY
+            );
+
+          if (raw) {
+            const parsed =
+              JSON.parse(raw);
+
+            if (Array.isArray(parsed)) {
+              const order =
+                parsed.filter(
+                  (key: string) =>
+                    key !== 'iran-live-news'
+                );
+
+              const liveNewsIndex =
+                order.indexOf(
+                  'live-news'
+                );
+
+              if (liveNewsIndex >= 0) {
+                order.splice(
+                  liveNewsIndex + 1,
+                  0,
+                  'iran-live-news'
+                );
+              } else {
+                order.unshift(
+                  'iran-live-news'
+                );
+              }
+
+              localStorage.setItem(
+                PANEL_ORDER_KEY,
+                JSON.stringify(order)
+              );
+            }
+          }
+        } catch {
+          // Default layout will rebuild safely.
+        }
+
+        localStorage.setItem(
+          RASADYAR_IRAN_LIVE_NEWS_KEY,
+          'done'
+        );
+
+        console.log(
+          '[App] Iran Live News enabled'
+        );
+      }
+
+
       // One-time migration: clear stale panel ordering and sizing state
       const LAYOUT_RESET_MIGRATION_KEY = 'worldmonitor-layout-reset-v2.5';
       if (!localStorage.getItem(LAYOUT_RESET_MIGRATION_KEY)) {
@@ -1418,7 +2278,7 @@ export class App {
       intelligenceCache: {},
       cyberThreatsCache: null,
       disabledSources,
-      currentTimeRange: '7d',
+      currentTimeRange: '1h',
       inFlight: new Set(),
       seenGeoAlerts: new Set(),
       monitors,

@@ -57,6 +57,314 @@ function parseOpenSkyStates(states: unknown[][]): PositionSample[] {
 
 
 
+
+// Public ADS-B fallback for when Wingbits has no usable viewport data.
+// Radius queries are limited to 250 nautical miles.
+async function fetchAdsbLol(req: TrackAircraftRequest): Promise<PositionSample[]> {
+    let url: string;
+
+    if (req.icao24) {
+        url = `https://api.adsb.lol/v2/hex/${encodeURIComponent(req.icao24)}`;
+    } else if (req.callsign) {
+        url = `https://api.adsb.lol/v2/callsign/${encodeURIComponent(req.callsign.trim())}`;
+    } else {
+        if (isDegenerateBbox(req)) return [];
+
+        const lat = (req.swLat + req.neLat) / 2;
+        const lon = (req.swLon + req.neLon) / 2;
+        const halfLatNm = Math.abs(req.neLat - req.swLat) * 30;
+        const halfLonNm = Math.abs(req.neLon - req.swLon) * 30
+            * Math.max(0.15, Math.cos(lat * Math.PI / 180));
+        const dist = Math.max(25, Math.min(
+            250, Math.ceil(Math.hypot(halfLatNm, halfLonNm) + 10)
+        ));
+
+        url = `https://api.adsb.lol/v2/lat/${lat}/lon/${lon}/dist/${dist}`;
+    }
+
+    try {
+        const response = await fetch(url, {
+            headers: {
+                Accept: "application/json",
+                "User-Agent": "Rasadyar-Padafand/1.0",
+            },
+            signal: AbortSignal.timeout(8000),
+        });
+
+        if (!response.ok) {
+            console.warn(`[Aviation] ADSB.lol fallback HTTP ${response.status}`);
+            return [];
+        }
+
+        const data = await response.json() as {
+            ac?: Array<Record<string, unknown>>;
+        };
+
+        const now = Date.now();
+        const positions = (Array.isArray(data.ac) ? data.ac : [])
+            .map((a): PositionSample | null => {
+                if (!a.hex || a.lat == null || a.lon == null) return null;
+
+                const lat = Number(a.lat);
+                const lon = Number(a.lon);
+                if (!Number.isFinite(lat) || !Number.isFinite(lon)
+                    || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+                    return null;
+                }
+
+                const alt = a.alt_baro;
+                const feet = typeof alt === "number" ? alt
+                    : typeof alt === "string" && alt !== "ground"
+                        ? Number(alt) : NaN;
+                const speed = Number(a.gs);
+                const track = Number(a.track);
+                const rate = Number(a.baro_rate);
+                const seen = Number(a.seen_pos);
+
+                return {
+                    icao24: String(a.hex),
+                    callsign: String(a.flight ?? "").trim(),
+                    lat,
+                    lon,
+                    altitudeM: Number.isFinite(feet) ? feet * 0.3048 : 0,
+                    groundSpeedKts: Number.isFinite(speed) ? speed : 0,
+                    trackDeg: Number.isFinite(track) ? track : 0,
+                    verticalRate: Number.isFinite(rate) ? rate / 196.850394 : 0,
+                    onGround: alt === "ground",
+                    source: "POSITION_SOURCE_UNSPECIFIED",
+                    observedAt: Number.isFinite(seen)
+                        ? now - Math.max(0, seen) * 1000 : now,
+                };
+            })
+            .filter((p): p is PositionSample => p !== null);
+
+        // Keep viewport results inside the requested map bounds.
+        const result = !req.icao24 && !req.callsign
+            ? positions.filter(p =>
+                p.lat >= req.swLat && p.lat <= req.neLat
+                && p.lon >= req.swLon && p.lon <= req.neLon)
+            : positions;
+
+        if (result.length) {
+            console.info(`[Aviation] ADSB.lol fallback returned ${result.length} aircraft`);
+        }
+        return result;
+    } catch (err) {
+        console.warn(
+            `[Aviation] ADSB.lol fallback failed: ${
+                err instanceof Error ? err.message : err
+            }`
+        );
+        return [];
+    }
+}
+
+
+// Additional free ADS-B source used only as a gap-fill for local Rasadyar.
+// adsb.fi exposes readsb-style aircraft objects via a geographic radius query.
+async function fetchAdsbFi(req: TrackAircraftRequest): Promise<PositionSample[]> {
+    if (req.icao24 || req.callsign || isDegenerateBbox(req)) return [];
+
+    const lat = (req.swLat + req.neLat) / 2;
+    const lon = (req.swLon + req.neLon) / 2;
+
+    const halfLatNm = Math.abs(req.neLat - req.swLat) * 30;
+    const halfLonNm = Math.abs(req.neLon - req.swLon) * 30
+        * Math.max(0.15, Math.cos(lat * Math.PI / 180));
+
+    const dist = Math.max(
+        25,
+        Math.min(250, Math.ceil(Math.hypot(halfLatNm, halfLonNm) + 10)),
+    );
+
+    const url =
+        `https://opendata.adsb.fi/api/v3/lat/${lat}/lon/${lon}/dist/${dist}`;
+
+    try {
+        const response = await fetch(url, {
+            headers: {
+                Accept: 'application/json',
+                'User-Agent': 'Rasadyar-Padafand/1.0',
+            },
+            signal: AbortSignal.timeout(8_000),
+        });
+
+        if (!response.ok) {
+            console.warn(`[Aviation] ADSB.fi gap-fill HTTP ${response.status}`);
+            return [];
+        }
+
+        const data = await response.json() as {
+            ac?: Array<Record<string, unknown>>;
+        };
+
+        const now = Date.now();
+
+        const positions = (Array.isArray(data.ac) ? data.ac : [])
+            .map((a): PositionSample | null => {
+                if (!a.hex || a.lat == null || a.lon == null) return null;
+
+                const aircraftLat = Number(a.lat);
+                const aircraftLon = Number(a.lon);
+
+                if (
+                    !Number.isFinite(aircraftLat) ||
+                    !Number.isFinite(aircraftLon) ||
+                    aircraftLat < -90 ||
+                    aircraftLat > 90 ||
+                    aircraftLon < -180 ||
+                    aircraftLon > 180
+                ) {
+                    return null;
+                }
+
+                const alt = a.alt_baro;
+                const feet =
+                    typeof alt === 'number'
+                        ? alt
+                        : typeof alt === 'string' && alt !== 'ground'
+                            ? Number(alt)
+                            : NaN;
+
+                const speed = Number(a.gs);
+                const track = Number(a.track);
+                const rate = Number(a.baro_rate);
+                const seen = Number(a.seen_pos ?? a.seen);
+
+                return {
+                    icao24: String(a.hex).toLowerCase(),
+                    callsign: String(a.flight ?? '').trim(),
+                    lat: aircraftLat,
+                    lon: aircraftLon,
+                    altitudeM: Number.isFinite(feet) ? feet * 0.3048 : 0,
+                    groundSpeedKts: Number.isFinite(speed) ? speed : 0,
+                    trackDeg: Number.isFinite(track) ? track : 0,
+                    verticalRate: Number.isFinite(rate) ? rate / 196.850394 : 0,
+                    onGround: alt === 'ground',
+                    source: 'POSITION_SOURCE_UNSPECIFIED',
+                    observedAt: Number.isFinite(seen)
+                        ? now - Math.max(0, seen) * 1000
+                        : now,
+                };
+            })
+            .filter((item): item is PositionSample => item !== null)
+            .filter(item =>
+                item.lat >= req.swLat &&
+                item.lat <= req.neLat &&
+                item.lon >= req.swLon &&
+                item.lon <= req.neLon
+            );
+
+        if (positions.length > 0) {
+            console.info(
+                `[Aviation] ADSB.fi gap-fill returned ${positions.length} aircraft`,
+            );
+        }
+
+        return positions;
+    } catch (err) {
+        console.warn(
+            `[Aviation] ADSB.fi gap-fill failed: ${
+                err instanceof Error ? err.message : err
+            }`,
+        );
+        return [];
+    }
+}
+
+function mergeAircraftPositions(
+    ...groups: PositionSample[][]
+): PositionSample[] {
+    const merged = new Map<string, PositionSample>();
+
+    for (const group of groups) {
+        for (const position of group) {
+            const icao = String(position.icao24 ?? '').trim().toLowerCase();
+
+            const key = icao ||
+                `${position.callsign}|${position.lat.toFixed(3)}|${position.lon.toFixed(3)}`;
+
+            const previous = merged.get(key);
+
+            if (!previous) {
+                merged.set(key, position);
+                continue;
+            }
+
+            const currentTime = Number(position.observedAt) || 0;
+            const previousTime = Number(previous.observedAt) || 0;
+
+            if (
+                currentTime > previousTime ||
+                (
+                    currentTime === previousTime &&
+                    previous.source === 'POSITION_SOURCE_UNSPECIFIED' &&
+                    position.source !== 'POSITION_SOURCE_UNSPECIFIED'
+                )
+            ) {
+                merged.set(key, position);
+            }
+        }
+    }
+
+    return [...merged.values()]
+        .sort((a, b) =>
+            (Number(b.observedAt) || 0) -
+            (Number(a.observedAt) || 0)
+        );
+}
+
+async function fetchPublicAdsbAggregate(
+    req: TrackAircraftRequest,
+): Promise<PositionSample[]> {
+    const [adsbLol, adsbFi] = await Promise.all([
+        fetchAdsbLol(req),
+        fetchAdsbFi(req),
+    ]);
+
+    const merged = mergeAircraftPositions(
+        adsbLol,
+        adsbFi,
+    );
+
+    console.info(
+        `[Aviation] Public ADS-B aggregate: ` +
+        `adsb.lol=${adsbLol.length}, ` +
+        `adsb.fi=${adsbFi.length}, ` +
+        `merged=${merged.length}`,
+    );
+
+    return merged;
+}
+
+
+async function fetchLocalAggregatedAircraft(
+    req: TrackAircraftRequest,
+    allowDirectOpenSky: boolean,
+): Promise<PositionSample[]> {
+    const [openSky, adsbLol, adsbFi] = await Promise.all([
+        fetchDirectOpenSky(req, allowDirectOpenSky),
+        fetchAdsbLol(req),
+        fetchAdsbFi(req),
+    ]);
+
+    const merged = mergeAircraftPositions(
+        openSky,
+        adsbLol,
+        adsbFi,
+    );
+
+    console.info(
+        `[Aviation] Multi-source aggregate: ` +
+        `opensky=${openSky.length}, ` +
+        `adsb.lol=${adsbLol.length}, ` +
+        `adsb.fi=${adsbFi.length}, ` +
+        `merged=${merged.length}`,
+    );
+
+    return merged;
+}
+
 function isLocalRequest(request: Request): boolean {
     try {
         const url = new URL(request.url);
@@ -240,11 +548,14 @@ export async function trackAircraft(
                                     return { positions: wbPositions, source: 'wingbits' };
                                 }
 
-                                // Preserve production behavior: an empty successful
-                                // Wingbits viewport remains authoritative.
-                                if (!localDirectAllowed) {
-                                    return { positions: [], source: 'wingbits' };
-                                }
+                                // Try the public fallback before declaring this viewport empty.
+                                  if (!localDirectAllowed) {
+                                      const fallbackPositions = await fetchPublicAdsbAggregate(req);
+                                      if (fallbackPositions.length > 0) {
+                                          return { positions: fallbackPositions, source: 'public-adsb' };
+                                      }
+                                      return { positions: [], source: 'wingbits' };
+                                  }
 
                                 // In local development, sparse/empty Wingbits coverage
                                 // can fall back to the workstation's own OpenSky allowance.
@@ -254,6 +565,11 @@ export async function trackAircraft(
                                     if (directPositions.length > 0) {
                                         return { positions: directPositions, source: 'opensky' };
                                     }
+                                }
+
+                                const adsbFallbackPositions = await fetchPublicAdsbAggregate(req);
+                                if (adsbFallbackPositions.length > 0) {
+                                    return { positions: adsbFallbackPositions, source: 'public-adsb' };
                                 }
 
                                 return { positions: [], source: 'wingbits' };
@@ -288,10 +604,13 @@ export async function trackAircraft(
                     // Normal local setup has no relay configured. Use a bounded
                     // direct OpenSky request only on the developer workstation.
                     if (!redistributableOnly) {
-                        const directPositions = await fetchDirectOpenSky(req, localDirectAllowed);
+                        const aggregatedPositions = await fetchLocalAggregatedAircraft(
+                            req,
+                            localDirectAllowed,
+                        );
 
-                        if (directPositions.length > 0) {
-                            return { positions: directPositions, source: 'opensky' };
+                        if (aggregatedPositions.length > 0) {
+                            return { positions: aggregatedPositions, source: 'multi' };
                         }
                     }
                 }
@@ -326,6 +645,10 @@ export async function trackAircraft(
                     }
                 }
 
+                const fallbackPositions = await fetchPublicAdsbAggregate(req);
+                if (fallbackPositions.length > 0) {
+                    return { positions: fallbackPositions, source: 'public-adsb' };
+                }
                 return null; // negative-cached briefly
             }, negativeTtl,
         );

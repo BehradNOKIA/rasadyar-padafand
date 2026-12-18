@@ -255,6 +255,32 @@ export function syncCanonicalAlerts(
             RasadyarAlert
           > = {};
 
+        /*
+         * Preserve analyst-created Strategic Posture alerts.
+         * syncCanonicalAlerts mirrors automated live alerts and must not
+         * delete manually promoted posture assessments.
+         */
+        for (
+          const [
+            existingId,
+            existingAlert,
+          ] of
+          Object.entries(
+            current.alerts
+          )
+        ) {
+          if (
+            existingAlert.alertType ===
+            "strategic_posture_manual"
+          ) {
+            canonicalAlerts[
+              existingId
+            ] =
+              existingAlert;
+          }
+        }
+
+
         const now =
           new Date().toISOString();
 
@@ -389,6 +415,189 @@ export function syncCanonicalAlerts(
       error
     );
 
+    return {
+      ok:
+        false,
+
+      alertCount:
+        0,
+
+      linkedAlerts:
+        0,
+
+      error,
+    };
+  }
+}
+
+
+/**
+ * Insert or update one canonical alert without replacing the other
+ * alerts already present in rasadyar_data_v1.
+ *
+ * Intended for explicit analyst/user actions such as promoting an
+ * AI Strategic Posture assessment into the Alert Center.
+ */
+export function upsertCanonicalAlert(
+  item:
+    CanonicalAlertInput
+): CanonicalAlertSyncResult {
+  try {
+    let alertCount =
+      0;
+
+    let linkedAlerts =
+      0;
+
+    updateCanonicalStore(
+      (
+        current
+      ) => {
+        const now =
+          new Date()
+            .toISOString();
+
+        const previous =
+          current.alerts[
+            item.id
+          ];
+
+        const evidenceId =
+          item.evidenceId ||
+          previous?.evidenceId ||
+          `alert-evidence-${item.id}`;
+
+        const nextAlert:
+          RasadyarAlert = {
+            schemaVersion:
+              RASADYAR_SCHEMA_VERSION,
+
+            id:
+              item.id,
+
+            title:
+              item.title,
+
+            summary:
+              item.summary,
+
+            alertType:
+              item.alertType,
+
+            priority:
+              normalizePriority(
+                item.priority
+              ),
+
+            status:
+              previous?.status ||
+              "new",
+
+            timestamp:
+              safeIso(
+                item.timestamp,
+                now
+              ),
+
+            countries:
+              Array.isArray(
+                item.countries
+              )
+                ? [
+                    ...item.countries,
+                  ]
+                : [],
+
+            lat:
+              item.lat,
+
+            lon:
+              item.lon,
+
+            source:
+              item.source,
+
+            sourceUrl:
+              item.sourceUrl,
+
+            evidenceId,
+
+            caseIds:
+              previous?.caseIds
+                ? [
+                    ...previous.caseIds,
+                  ]
+                : [],
+
+            assignedTo:
+              previous?.assignedTo,
+
+            acknowledgedAt:
+              previous?.acknowledgedAt,
+
+            closedAt:
+              previous?.closedAt,
+
+            metadata:
+              previous?.metadata,
+          };
+
+        const merged = {
+          ...current.alerts,
+
+          [item.id]:
+            nextAlert,
+        };
+
+        const reconciled =
+          reconcileCanonicalAlertCaseLinks(
+            merged,
+            current.cases
+          );
+
+        (
+          current as {
+            alerts:
+              Record<
+                string,
+                RasadyarAlert
+              >;
+          }
+        ).alerts =
+          reconciled;
+
+        alertCount =
+          Object.keys(
+            reconciled
+          ).length;
+
+        linkedAlerts =
+          Object.values(
+            reconciled
+          ).filter(
+            (
+              alert
+            ) =>
+              alert.caseIds.length >
+              0
+          ).length;
+
+        return current;
+      }
+    );
+
+    return {
+      ok:
+        true,
+
+      alertCount,
+
+      linkedAlerts,
+    };
+
+  } catch (
+    error
+  ) {
     return {
       ok:
         false,

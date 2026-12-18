@@ -942,7 +942,7 @@ export default function UserManagement() {
   value=
     "admin"
 >
-  ادمین
+  مدير سامانه
 </option>
           <option
             value=
@@ -1243,7 +1243,7 @@ export default function UserManagement() {
   value=
     "admin"
 >
-  ادمین
+  مدير سامانه
 </option>
                             <option
                               value=

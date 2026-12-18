@@ -442,7 +442,11 @@ export async function createManagedUser(
     throw new RasadyarAuthError('invalid-name', 400);
   }
   assertPasswordPolicy(password);
-  if (role !== 'analyst' && role !== 'viewer') {
+  if (
+  role !== 'admin' &&
+  role !== 'analyst' &&
+  role !== 'viewer'
+) {
     throw new RasadyarAuthError('invalid-role', 400);
   }
 
@@ -508,7 +512,11 @@ export async function updateManagedUser(
 
   if (input.role !== undefined) {
     const role = normalizeRole(input.role);
-    if (role !== 'analyst' && role !== 'viewer') {
+    if (
+  role !== 'admin' &&
+  role !== 'analyst' &&
+  role !== 'viewer'
+) {
       throw new RasadyarAuthError('invalid-role', 400);
     }
     if (target.role !== role) {

@@ -159,7 +159,16 @@ export async function summarizeArticle(
     openrouter: 'OPENROUTER_API_KEY not configured',
   };
 
-  const credentials = getProviderCredentials(provider);
+  const credentials = getProviderCredentials(
+          provider,
+          provider === 'ollama' && mode === 'translate'
+            ? {
+                model:
+                  process.env.OLLAMA_TRANSLATE_MODEL ||
+                  'translategemma:4b',
+              }
+            : {},
+        );
   if (!credentials) {
     return {
       summary: '',
@@ -290,7 +299,11 @@ export async function summarizeArticle(
             top_p: 0.9,
             ...extraBody,
           }),
-          signal: AbortSignal.timeout(25_000),
+          signal: AbortSignal.timeout(
+            provider === 'ollama' && mode === 'translate'
+              ? 60_000
+              : 25_000,
+          ),
         });
 
         if (!response.ok) {
@@ -336,6 +349,9 @@ export async function summarizeArticle(
         shouldFetch: () => isModelUsable(apiUrl, model),
         cacheFailures: false,
         inflightKey: `${cacheKey}:${provider}:${model}`,
+        ...(provider === 'ollama' && mode === 'translate'
+          ? { timeoutMs: 90_000 }
+          : {}),
       },
     );
 

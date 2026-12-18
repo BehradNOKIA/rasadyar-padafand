@@ -1,7 +1,12 @@
-export type AppRole = 'superadmin' | 'analyst' | 'viewer';
+export type AppRole =
+  | 'superadmin'
+  | 'admin'
+  | 'analyst'
+  | 'viewer';
 
 export const ROLE_LABELS: Record<AppRole, string> = {
   superadmin: 'مدیر اصلی',
+  admin: 'مدیر سامانه',
   analyst: 'تحلیلگر',
   viewer: 'مشاهده‌گر',
 };
@@ -15,18 +20,3 @@ export const ROLE_LABELS: Record<AppRole, string> = {
  * «ویرایش پروفایل» و «خروج» در رندر منوی کاربر به‌صورت مستقل اضافه می‌شوند
  * و نیازی نیست در ROLE_MENU تکرار شوند.
  */
-export const ROLE_MENU: Record<
-  AppRole,
-  Array<{ title: string; event?: string }>
-> = {
-  superadmin: [
-    {
-      title: 'مدیریت کاربران',
-      event: 'rasadyar:open-user-management',
-    },
-  ],
-
-  analyst: [],
-
-  viewer: [],
-};

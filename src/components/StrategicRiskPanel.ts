@@ -49,7 +49,16 @@ export class StrategicRiskPanel extends Panel {
   private freshnessSummary: DataFreshnessSummary | null = null;
   private unsubscribeFreshness: (() => void) | null = null;
   private onLocationClick?: (lat: number, lon: number) => void;
-  private breakingAlerts: Map<string, { threatLevel: 'critical' | 'high'; timestamp: number }> = new Map();
+  private breakingAlerts: Map<string, {
+    threatLevel: 'critical' | 'high';
+    receivedAt: number;
+    eventTimestamp: Date;
+    headline: string;
+    source: string;
+    link?: string;
+    countryCode?: string;
+    description?: string;
+  }> = new Map();
   private boundOnBreaking: ((e: Event) => void) | null = null;
   private breakingExpiryTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -83,10 +92,39 @@ export class StrategicRiskPanel extends Panel {
         if (!detail?.id) return;
         const level = detail.threatLevel;
         if (level !== 'critical' && level !== 'high') return;
-        this.breakingAlerts.set(detail.id, {
+        const parsedTimestamp =
+          detail.timestamp instanceof Date
+            ? detail.timestamp
+            : new Date(detail.timestamp ?? Date.now());
+
+        const eventTimestamp =
+          Number.isNaN(parsedTimestamp.getTime())
+            ? new Date()
+            : parsedTimestamp;
+
+        this.breakingAlerts.set(String(detail.id), {
           threatLevel: level,
-          timestamp: Date.now(),
+          receivedAt: Date.now(),
+          eventTimestamp,
+          headline:
+            typeof detail.headline === 'string' && detail.headline.trim()
+              ? detail.headline.trim()
+              : 'هشدار خبر فوری',
+          source:
+            typeof detail.source === 'string' && detail.source.trim()
+              ? detail.source.trim()
+              : 'سامانه خبر فوری رصدیار',
+          ...(typeof detail.link === 'string' && detail.link
+            ? { link: detail.link }
+            : {}),
+          ...(typeof detail.countryCode === 'string' && detail.countryCode
+            ? { countryCode: detail.countryCode }
+            : {}),
+          ...(typeof detail.description === 'string' && detail.description
+            ? { description: detail.description }
+            : {}),
         });
+
         this.refresh();
       };
       document.addEventListener('wm:breaking-news', this.boundOnBreaking);
@@ -104,33 +142,85 @@ export class StrategicRiskPanel extends Panel {
     this.freshnessSummary = dataFreshness.getSummary();
     this.convergenceAlerts = detectConvergence();
 
-    // Prune stale breaking alerts (>30 min)
-    const BREAKING_TTL = 30 * 60 * 1000;
+    // Breaking alerts have two lifetimes:
+    // - 30 minutes: influence the live strategic-risk score.
+    // - 24 hours: remain visible in the Rasadyar Alert Center/history.
+    const BREAKING_SCORE_TTL = 30 * 60 * 1000;
+    const BREAKING_HISTORY_TTL = 24 * 60 * 60 * 1000;
+
     const now = Date.now();
-    const cutoff = now - BREAKING_TTL;
+    const historyCutoff = now - BREAKING_HISTORY_TTL;
+
     const staleIds: string[] = [];
     for (const [id, entry] of this.breakingAlerts) {
-      if (entry.timestamp < cutoff) staleIds.push(id);
+      if (entry.receivedAt < historyCutoff) staleIds.push(id);
     }
-    for (const id of staleIds) this.breakingAlerts.delete(id);
 
-    // Schedule next expiry-driven refresh
-    if (this.breakingExpiryTimer) clearTimeout(this.breakingExpiryTimer);
+    for (const id of staleIds) {
+      this.breakingAlerts.delete(id);
+    }
+
+    // Refresh automatically when the next alert leaves the 30-minute
+    // scoring window or the 24-hour history window.
+    if (this.breakingExpiryTimer) {
+      clearTimeout(this.breakingExpiryTimer);
+      this.breakingExpiryTimer = null;
+    }
+
     if (this.breakingAlerts.size > 0) {
-      let earliest = Infinity;
+      let nextBoundary = Infinity;
+
       for (const entry of this.breakingAlerts.values()) {
-        if (entry.timestamp < earliest) earliest = entry.timestamp;
+        const scoreBoundary =
+          entry.receivedAt + BREAKING_SCORE_TTL;
+
+        const historyBoundary =
+          entry.receivedAt + BREAKING_HISTORY_TTL;
+
+        const candidate =
+          now < scoreBoundary
+            ? scoreBoundary
+            : historyBoundary;
+
+        if (
+          candidate > now &&
+          candidate < nextBoundary
+        ) {
+          nextBoundary = candidate;
+        }
       }
-      const msUntilExpiry = (earliest + BREAKING_TTL) - now + 500;
-      this.breakingExpiryTimer = setTimeout(() => this.refresh(), Math.max(1000, msUntilExpiry));
+
+      if (Number.isFinite(nextBoundary)) {
+        const msUntilRefresh =
+          nextBoundary - now + 500;
+
+        this.breakingExpiryTimer =
+          setTimeout(
+            () => this.refresh(),
+            Math.max(1000, msUntilRefresh)
+          );
+      }
     }
 
-    // Severity-weighted score: critical=15, high=8
+    // Severity-weighted score only uses alerts received in the last 30 minutes.
     let breakingScore = 0;
+
     for (const entry of this.breakingAlerts.values()) {
-      breakingScore += entry.threatLevel === 'critical' ? 15 : 8;
+      if (
+        now - entry.receivedAt >
+        BREAKING_SCORE_TTL
+      ) {
+        continue;
+      }
+
+      breakingScore +=
+        entry.threatLevel === 'critical'
+          ? 15
+          : 8;
     }
-    breakingScore = Math.min(15, breakingScore);
+
+    breakingScore =
+      Math.min(15, breakingScore);
 
     // Gather theater postures from cached service
     const cachedPosture = getCachedPosture();
@@ -165,45 +255,94 @@ export class StrategicRiskPanel extends Panel {
      * mirror current Strategic Alerts into rasadyar_data_v1.alerts.
      * The panel remains fully operational even if canonical sync fails.
      */
-    const canonicalAlertResult =
-      syncCanonicalAlerts(
-        this.alerts.map(
-          (alert) => ({
-            id:
-              alert.id,
+    const strategicCanonicalAlerts =
+      this.alerts.map(
+        (alert) => ({
+          id:
+            alert.id,
 
-            title:
-              alert.title,
+          title:
+            alert.title,
 
-            summary:
-              alert.summary,
+          summary:
+            alert.summary,
 
-            alertType:
-              alert.type,
+          alertType:
+            alert.type,
 
-            priority:
-              alert.priority,
+          priority:
+            alert.priority,
 
-            timestamp:
-              alert.timestamp,
+          timestamp:
+            alert.timestamp,
 
-            countries:
-              alert.countries || [],
+          countries:
+            alert.countries || [],
 
-            lat:
-              alert.location?.lat,
+          lat:
+            alert.location?.lat,
 
-            lon:
-              alert.location?.lon,
+          lon:
+            alert.location?.lon,
 
-            source:
-              "سامانه هشدارهای راهبردی رصدیار پدافند",
+          source:
+            "سامانه هشدارهای راهبردی رصدیار پدافند",
 
-            evidenceId:
-              `alert-evidence-${alert.id}`,
-          })
-        )
+          evidenceId:
+            `alert-evidence-${alert.id}`,
+        })
       );
+
+    const breakingCanonicalAlerts =
+      Array.from(
+        this.breakingAlerts.entries()
+      ).map(
+        ([id, alert]) => ({
+          id:
+            `breaking-${id}`,
+
+          title:
+            alert.headline,
+
+          summary:
+            alert.description ||
+            (
+              alert.threatLevel === 'critical'
+                ? `هشدار فوری بحرانی از ${alert.source}`
+                : `هشدار فوری سطح بالا از ${alert.source}`
+            ),
+
+          alertType:
+            'breaking_news',
+
+          priority:
+            alert.threatLevel,
+
+          timestamp:
+            alert.eventTimestamp,
+
+          countries:
+            alert.countryCode
+              ? [alert.countryCode]
+              : [],
+
+          source:
+            alert.source,
+
+          ...(alert.link
+            ? { sourceUrl: alert.link }
+            : {}),
+
+          evidenceId:
+            `alert-evidence-breaking-${id}`,
+        })
+      );
+
+    const canonicalAlertResult =
+      syncCanonicalAlerts([
+        ...strategicCanonicalAlerts,
+        ...breakingCanonicalAlerts,
+      ]);
 
     if (
       !canonicalAlertResult.ok
@@ -227,8 +366,19 @@ export class StrategicRiskPanel extends Panel {
 
     this.render();
 
-    const alertIds = this.alerts.map(a => a.id).sort().join(',');
-    const fp = `${this.overview?.compositeScore}|${this.overview?.trend}|${alertIds}`;
+    const alertIds =
+      this.alerts
+        .map(a => a.id)
+        .sort()
+        .join(',');
+
+    const breakingIds =
+      Array.from(this.breakingAlerts.keys())
+        .sort()
+        .join(',');
+
+    const fp =
+      `${this.overview?.compositeScore}|${this.overview?.trend}|${alertIds}|${breakingIds}`;
     const changed = fp !== this.lastRiskFingerprint;
     this.lastRiskFingerprint = fp;
     return changed;

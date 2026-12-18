@@ -942,6 +942,68 @@ export class MapContainer {
     return this.svgMap?.getTimeRange() ?? this.initialState.timeRange;
   }
 
+  /**
+   * DeckGL owns its own viewport aircraft polling. Globe/SVG do not, so issue
+   * an immediate bounded viewport request when the aviation layer is enabled.
+   * This removes the renderer-specific gap without duplicating DeckGL traffic.
+   */
+  private async fetchAircraftForNonDeckRenderer(): Promise<void> {
+    if (this.useDeckGL || !this.initialState.layers.flights || this.destroyed) return;
+
+    try {
+      await this.whenRendererReady();
+
+      if (this.useDeckGL || !this.initialState.layers.flights || this.destroyed) return;
+
+      const center = this.getCenter();
+      if (!center) return;
+
+      const state = this.getState();
+      const zoom = Number.isFinite(state.zoom) ? state.zoom : 3;
+
+      // Approximate the visible viewport around the current renderer.
+      // Wider at low zoom, tighter at high zoom.
+      const halfLat = Math.max(
+        1.5,
+        Math.min(12, 24 / (2 ** Math.max(0, zoom - 2))),
+      );
+
+      const cosLat = Math.max(
+        0.2,
+        Math.cos(center.lat * Math.PI / 180),
+      );
+
+      const halfLon = Math.min(20, halfLat / cosLat);
+
+      const swLat = Math.max(-90, center.lat - halfLat);
+      const neLat = Math.min(90, center.lat + halfLat);
+      const swLon = Math.max(-180, center.lon - halfLon);
+      const neLon = Math.min(180, center.lon + halfLon);
+
+      const { fetchAircraftPositions } = await import('@/services/aviation');
+
+      const positions = await fetchAircraftPositions({
+        swLat,
+        swLon,
+        neLat,
+        neLon,
+      });
+
+      if (this.destroyed || !this.initialState.layers.flights) return;
+
+      this.setAircraftPositions(positions);
+
+      console.info(
+        `[aircraft] non-Deck renderer received ${positions.length} live aircraft`,
+      );
+    } catch (err) {
+      console.warn(
+        '[aircraft] non-Deck renderer fetch failed',
+        err,
+      );
+    }
+  }
+
   public setLayers(layers: MapLayers): void {
     // Strip resilience on non-DeckGL, then locked premium layers for settled free users (#6045).
     // Wait for isProTierResolved so Pro users don't lose resilienceScore during Clerk/Convex boot.
@@ -954,6 +1016,11 @@ export class MapContainer {
       sanitized = sanitizeLockedLayers(sanitized, false);
     }
     this.initialState = { ...this.initialState, layers: sanitized };
+
+    if (sanitized.flights && !this.useDeckGL) {
+      void this.fetchAircraftForNonDeckRenderer();
+    }
+
     if (this.useGlobe) { this.globeMap?.setLayers(sanitized); return; }
     if (this.useDeckGL) { this.deckGLMap?.setLayers(sanitized); } else { this.svgMap?.setLayers(sanitized); }
   }
@@ -1082,6 +1149,12 @@ export class MapContainer {
 
   public setAircraftPositions(positions: PositionSample[]): void {
     this.cachedAircraftPositions = positions;
+
+    if (this.useGlobe) {
+      this.globeMap?.setAircraftPositions(positions);
+      return;
+    }
+
     if (this.useDeckGL) {
       this.deckGLMap?.setAircraftPositions(positions);
     } else {
@@ -1353,8 +1426,35 @@ export class MapContainer {
 
   public setOnLayerChange(callback: (layer: keyof MapLayers, enabled: boolean, source: 'user' | 'programmatic') => void): void {
     this.cachedOnLayerChange = callback;
-    if (this.useGlobe) { this.globeMap?.setOnLayerChange(callback); return; }
-    if (this.useDeckGL) { this.deckGLMap?.setOnLayerChange(callback); } else { this.svgMap?.setOnLayerChange(callback); }
+
+    const wrapped = (
+      layer: keyof MapLayers,
+      enabled: boolean,
+      source: 'user' | 'programmatic',
+    ): void => {
+      callback(layer, enabled, source);
+
+      if (layer !== 'flights') return;
+
+      if (enabled) {
+        if (!this.useDeckGL) {
+          void this.fetchAircraftForNonDeckRenderer();
+        }
+      } else {
+        this.setAircraftPositions([]);
+      }
+    };
+
+    if (this.useGlobe) {
+      this.globeMap?.setOnLayerChange(wrapped);
+      return;
+    }
+
+    if (this.useDeckGL) {
+      this.deckGLMap?.setOnLayerChange(wrapped);
+    } else {
+      this.svgMap?.setOnLayerChange(wrapped);
+    }
   }
 
   public setOnAircraftPositionsUpdate(callback: (positions: PositionSample[]) => void): void {

@@ -22,5 +22,5 @@ if [ -z "${LOCAL_API_TOKEN:-}" ]; then
 fi
 
 node /app/render-nginx-realip.mjs
-envsubst '$LOCAL_API_PORT $LOCAL_API_TOKEN' < /etc/nginx/nginx.conf.template > /tmp/nginx.conf
+envsubst '$LOCAL_API_PORT $LOCAL_API_TOKEN $RELAY_SHARED_SECRET' < /etc/nginx/nginx.conf.template > /tmp/nginx.conf
 exec /usr/bin/supervisord -c /etc/supervisor/conf.d/worldmonitor.conf

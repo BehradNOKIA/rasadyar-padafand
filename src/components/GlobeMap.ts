@@ -55,7 +55,7 @@ import {
 import type { FeatureCollection, Geometry } from 'geojson';
 import type { MapLayers, Hotspot, MilitaryFlight, MilitaryVessel, MilitaryVesselCluster, NaturalEvent, InternetOutage, CyberThreat, SocialUnrestEvent, UcdpGeoEvent, MilitaryBase, GammaIrradiator, Spaceport, EconomicCenter, StrategicWaterway, CriticalMineralProject, AIDataCenter, UnderseaCable, Pipeline, CableAdvisory, RepairShip, AisDisruptionEvent, AisDensityZone, AisDisruptionType } from '@/types';
 import type { Earthquake } from '@/services/earthquakes';
-import type { AirportDelayAlert } from '@/services/aviation';
+import type { AirportDelayAlert, PositionSample } from '@/services/aviation';
 import { MapPopup } from './MapPopup';
 import type { GetChokepointStatusResponse } from '@/services/supply-chain';
 import type { MapContainerState, MapView, TimeRange } from './MapContainer';
@@ -528,6 +528,10 @@ export class GlobeMap {
   // Current data
   private hotspots: HotspotMarker[] = [];
   private flights: FlightMarker[] = [];
+  // Live civil aircraft returned by /api/aviation/v1/track-aircraft.
+  // Kept separate from military flights so the two feeds never overwrite
+  // each other while sharing the existing globe aircraft renderer.
+  private aircraftPositionMarkers: FlightMarker[] = [];
   private vessels: VesselMarker[] = [];
   private vesselData: Map<string, MilitaryVessel> = new Map();
   private flightData: Map<string, MilitaryFlight> = new Map();
@@ -2690,6 +2694,7 @@ this.appendGlobeAnalysisButton(
     if (this.layers.waterways) add('waterways', this.waterwayMarkers);
     if (this.layers.minerals) add('minerals', this.mineralMarkers);
     if (this.layers.flights) {
+      add('flights', this.aircraftPositionMarkers);
       add('flights', this.flightDelayMarkers);
       add('flights', this.notamRingMarkers);
     }
@@ -3973,6 +3978,30 @@ this.appendGlobeAnalysisButton(
     }));
     this.flushMarkers();
   }
+  public setAircraftPositions(positions: PositionSample[]): void {
+    this.aircraftPositionMarkers = (positions ?? [])
+      .filter(p =>
+        Number.isFinite(p.lat) &&
+        Number.isFinite(p.lon) &&
+        p.lat >= -90 &&
+        p.lat <= 90 &&
+        p.lon >= -180 &&
+        p.lon <= 180
+      )
+      .slice(0, 500)
+      .map(p => ({
+        _kind: 'flight' as const,
+        _lat: p.lat,
+        _lng: p.lon,
+        id: `live-${p.icao24}`,
+        callsign: p.callsign || p.icao24,
+        type: 'civilian',
+        heading: Number.isFinite(p.trackDeg) ? p.trackDeg : 0,
+      }));
+
+    this.flushMarkers();
+  }
+
   public setFlightDelays(delays: AirportDelayAlert[]): void {
     this.flightDelayMarkers = (delays ?? [])
       .filter(d => d.lat != null && d.lon != null && d.severity !== 'normal')

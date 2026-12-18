@@ -1186,10 +1186,44 @@ export function createDomainGateway(
     // have one response contract for every caller.
     const isPublicNoAuthRpc = PUBLIC_NO_AUTH_RPC_PATHS.has(pathname)
       || isPublicSharedRpcRequest(request.url, request.method);
+
+    // Only self-hosted Docker Ollama translation avoids the legacy
+    // premium-key gate. Normal session authentication remains enabled.
+    let isDockerSelfHostTranslate = false;
+
+    if (
+      process.env.LOCAL_API_MODE === 'docker' &&
+      request.method === 'POST' &&
+      pathname === '/api/news/v1/summarize-article'
+    ) {
+      try {
+        const translateBody = (await request.clone().json()) as {
+          mode?: unknown;
+          provider?: unknown;
+        };
+
+        isDockerSelfHostTranslate =
+          translateBody.mode === 'translate' &&
+          translateBody.provider === 'ollama';
+      } catch {
+        // Invalid JSON does not qualify for this exception.
+      }
+    }
+
+    // Rasadyar self-hosted aircraft tracking:
+    // allow only requests that came through the authenticated local API hop.
+    // This does NOT make the public Internet endpoint anonymous.
+    const isDockerSelfHostAircraftTrack =
+      process.env.LOCAL_API_MODE === 'docker' &&
+      request.method === 'GET' &&
+      pathname === '/api/aviation/v1/track-aircraft' &&
+      request.headers.get('Origin') ===
+        `http://127.0.0.1:${process.env.LOCAL_API_PORT ?? '46123'}`;
+
     const seedRefreshVerified = await isResilienceRankingSeedRefreshRequest(request, pathname);
     const relayWarmPingVerified = await isRelayWarmPingRequest(request, pathname);
     const requiresDirectLlmQuota = !internalMcpVerified && await shouldReserveGatewayDirectLlmQuota(request, pathname);
-    const isTierGated = !internalMcpVerified && !isPublicNoAuthRpc && !seedRefreshVerified && !relayWarmPingVerified && getRequiredTier(pathname) !== null;
+    const isTierGated = !internalMcpVerified && !isPublicNoAuthRpc && !isDockerSelfHostTranslate && !seedRefreshVerified && !relayWarmPingVerified && getRequiredTier(pathname) !== null;
     // Docker self-hosting has no Clerk/Convex entitlement backend. Its browser
     // still obtains and presents a server-signed anonymous session, so that
     // proof remains the gateway authentication boundary on this one route.
@@ -1199,7 +1233,7 @@ export function createDomainGateway(
       request.method === 'GET' &&
       pathname === COUNTRY_INTEL_BRIEF_PATH &&
       process.env.LOCAL_API_MODE === 'docker';
-    const needsLegacyProBearerGate = !internalMcpVerified && !isPublicNoAuthRpc && PREMIUM_RPC_PATHS.has(pathname) && !isTierGated;
+    const needsLegacyProBearerGate = !internalMcpVerified && !isPublicNoAuthRpc && !isDockerSelfHostTranslate && PREMIUM_RPC_PATHS.has(pathname) && !isTierGated;
     const isProFreshCacheRpc = PRO_FRESH_CACHE_RPC_PATHS.has(pathname);
     const needsProFreshnessResolution =
       !internalMcpVerified &&
@@ -1235,7 +1269,7 @@ export function createDomainGateway(
     // request). Telemetry stays attributed via the verified userId set
     // above; entitlement re-check (`features.tier ≥ 1 && mcpAccess`) was
     // already performed before flipping `internalMcpVerified = true`.
-    let keyCheck: { valid: boolean; required: boolean; error?: string; kind?: 'enterprise' | 'session' | 'user'; credential?: string } = internalMcpVerified || isPublicNoAuthRpc || seedRefreshVerified || relayWarmPingVerified
+    let keyCheck: { valid: boolean; required: boolean; error?: string; kind?: 'enterprise' | 'session' | 'user'; credential?: string } = internalMcpVerified || isPublicNoAuthRpc || isDockerSelfHostTranslate || isDockerSelfHostAircraftTrack || seedRefreshVerified || relayWarmPingVerified
       ? { valid: true, required: false }
       : ((await validateApiKey(request, {
           forceKey: ((isTierGated && !sessionUserId) || needsLegacyProBearerGate)

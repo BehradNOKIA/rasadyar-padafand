@@ -39,6 +39,129 @@ interface PreparedCluster {
   showNewTag: boolean;
 }
 
+
+const NEWS_AUTO_TRANSLATION_CACHE_TTL = 7 * 24 * 60 * 60 * 1000;
+const NEWS_AUTO_TRANSLATION_PENDING = new Map<string, Promise<string | null>>();
+const NEWS_AUTO_TRANSLATION_QUEUE: Array<() => Promise<void>> = [];
+let newsAutoTranslationQueueRunning = false;
+
+function hashNewsTranslationText(value: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+async function translateNewsTextCached(
+  text: string,
+  targetLang: string,
+  kind: 'title' | 'snippet',
+): Promise<string | null> {
+  const original = text.trim();
+  if (!original) return null;
+
+  const cacheKey =
+    `wm-news-translation-v1:${targetLang}:${kind}:` +
+    hashNewsTranslationText(original);
+
+  try {
+    const raw = localStorage.getItem(cacheKey);
+    if (raw) {
+      const cached = JSON.parse(raw) as {
+        translated?: unknown;
+        timestamp?: unknown;
+      };
+
+      if (
+        typeof cached.translated === 'string' &&
+        cached.translated.trim() &&
+        typeof cached.timestamp === 'number' &&
+        Date.now() - cached.timestamp >= 0 &&
+        Date.now() - cached.timestamp < NEWS_AUTO_TRANSLATION_CACHE_TTL
+      ) {
+        return cached.translated;
+      }
+
+      localStorage.removeItem(cacheKey);
+    }
+  } catch {
+    // Translation must continue if local storage is unavailable.
+  }
+
+  const existing = NEWS_AUTO_TRANSLATION_PENDING.get(cacheKey);
+  if (existing) return existing;
+
+  const request = translateText(original, targetLang)
+    .then((result) => {
+      const translated = typeof result === 'string' ? result.trim() : '';
+
+      if (translated) {
+        try {
+          localStorage.setItem(
+            cacheKey,
+            JSON.stringify({
+              translated,
+              timestamp: Date.now(),
+            }),
+          );
+        } catch {
+          // A cache write failure must not discard a successful translation.
+        }
+      }
+
+      return translated || null;
+    })
+    .catch((error) => {
+      console.warn('[NewsPanel] Automatic translation failed', error);
+      return null;
+    });
+
+  NEWS_AUTO_TRANSLATION_PENDING.set(cacheKey, request);
+
+  try {
+    return await request;
+  } finally {
+    if (NEWS_AUTO_TRANSLATION_PENDING.get(cacheKey) === request) {
+      NEWS_AUTO_TRANSLATION_PENDING.delete(cacheKey);
+    }
+  }
+}
+
+function enqueueNewsAutoTranslation(task: () => Promise<void>): boolean {
+  // Bound outstanding work across NewsPanel instances.
+  if (NEWS_AUTO_TRANSLATION_QUEUE.length >= 12) return false;
+
+  NEWS_AUTO_TRANSLATION_QUEUE.push(task);
+  void drainNewsAutoTranslationQueue();
+  return true;
+}
+
+async function drainNewsAutoTranslationQueue(): Promise<void> {
+  if (newsAutoTranslationQueueRunning) return;
+  newsAutoTranslationQueueRunning = true;
+
+  try {
+    while (NEWS_AUTO_TRANSLATION_QUEUE.length > 0) {
+      const task = NEWS_AUTO_TRANSLATION_QUEUE.shift();
+      if (!task) continue;
+
+      try {
+        await task();
+      } catch (error) {
+        console.warn('[NewsPanel] Translation queue task failed', error);
+      }
+    }
+  } finally {
+    newsAutoTranslationQueueRunning = false;
+
+    if (NEWS_AUTO_TRANSLATION_QUEUE.length > 0) {
+      void drainNewsAutoTranslationQueue();
+    }
+  }
+}
+
 export class NewsPanel extends Panel {
   private clusteredMode = true;
   private deviationEl: HTMLElement | null = null;
@@ -312,6 +435,137 @@ export class NewsPanel extends Panel {
         setTrustedHtml(this.summaryBtn, trustedHtml('✨', "legacy direct innerHTML migration"));
         this.summaryBtn.disabled = false;
       }
+    }
+  }
+
+
+  private scheduleAutoTranslateRenderedNews(): void {
+    const targetLang = (getCurrentLanguageTag().split('-')[0] ?? 'en').toLowerCase();
+
+    // Automatic translation is enabled only for the Persian interface.
+    if (targetLang !== 'fa') return;
+
+    const panelRect = this.content.getBoundingClientRect();
+    let scheduled = 0;
+
+    for (const item of Array.from(
+      this.content.querySelectorAll<HTMLElement>('.item'),
+    )) {
+      if (scheduled >= 6) break;
+      if (item.dataset.autoTranslationState) continue;
+
+      const rect = item.getBoundingClientRect();
+
+      // Prioritize visible news and a small buffer around the viewport.
+      if (
+        rect.bottom < panelRect.top - 180 ||
+        rect.top > panelRect.bottom + 180
+      ) {
+        continue;
+      }
+
+      const sourceLang = (item.dataset.sourceLang || '').toLowerCase();
+
+      if (sourceLang === 'fa' || sourceLang.startsWith('fa-')) {
+        item.dataset.autoTranslationState = 'done';
+        continue;
+      }
+
+      const titleEl = item.querySelector<HTMLElement>('.item-title');
+      if (!titleEl) continue;
+
+      const originalTitle = (
+        titleEl.dataset.originalText || titleEl.textContent || ''
+      ).trim();
+
+      // Avoid retranslating text that is already written in Arabic script.
+      if (!originalTitle || /[\u0600-\u06FF]/.test(originalTitle)) {
+        item.dataset.autoTranslationState = 'done';
+        continue;
+      }
+
+      const snippetEl = item.querySelector<HTMLElement>('.item-snippet');
+      const originalSnippet = (
+        snippetEl?.dataset.originalText || snippetEl?.textContent || ''
+      ).trim();
+
+      item.dataset.autoTranslationState = 'queued';
+
+      const accepted = enqueueNewsAutoTranslation(async () => {
+        if (!item.isConnected) return;
+
+        item.dataset.autoTranslationState = 'translating';
+
+        try {
+          const translatedTitle = await translateNewsTextCached(
+            originalTitle,
+            targetLang,
+            'title',
+          );
+
+          if (!item.isConnected) return;
+
+          if (!translatedTitle) {
+            item.dataset.autoTranslationState = 'failed';
+            return;
+          }
+
+          titleEl.dataset.originalText = originalTitle;
+          titleEl.dataset.translatedText = translatedTitle;
+          titleEl.dataset.original = originalTitle;
+          titleEl.textContent = translatedTitle;
+          titleEl.title = originalTitle;
+
+          let translatedSnippet: string | null = null;
+
+          if (
+            snippetEl &&
+            originalSnippet &&
+            !/[\u0600-\u06FF]/.test(originalSnippet)
+          ) {
+            translatedSnippet = await translateNewsTextCached(
+              originalSnippet,
+              targetLang,
+              'snippet',
+            );
+
+            if (item.isConnected && translatedSnippet) {
+              snippetEl.dataset.originalText = originalSnippet;
+              snippetEl.dataset.translatedText = translatedSnippet;
+              snippetEl.textContent = translatedSnippet;
+            }
+          }
+
+          if (!item.isConnected) return;
+
+          const translateBtn =
+            item.querySelector<HTMLButtonElement>('.item-translate-btn');
+
+          if (translateBtn) {
+            translateBtn.dataset.originalTitle = originalTitle;
+            translateBtn.dataset.translatedTitle = translatedTitle;
+            translateBtn.dataset.showingOriginal = 'false';
+            translateBtn.title = 'نمایش متن اصلی';
+
+            if (originalSnippet && translatedSnippet) {
+              translateBtn.dataset.originalSnippet = originalSnippet;
+              translateBtn.dataset.translatedSnippet = translatedSnippet;
+            }
+          }
+
+          item.dataset.autoTranslationState = 'done';
+        } catch (error) {
+          item.dataset.autoTranslationState = 'failed';
+          console.warn('[NewsPanel] Could not translate news item', error);
+        }
+      });
+
+      if (!accepted) {
+        delete item.dataset.autoTranslationState;
+        break;
+      }
+
+      scheduled++;
     }
   }
 
@@ -770,7 +1024,7 @@ export class NewsPanel extends Panel {
     const html = sorted
       .map(
   (item) => `
-      <div class="item ${item.isAlert ? 'alert' : ''}" ${item.monitorColor ? `style="border-inline-start-color: ${escapeHtml(item.monitorColor)}"` : ''}>
+      <div class="item ${item.isAlert ? 'alert' : ''}" data-source-lang="${escapeHtml(item.lang ?? '')}" ${item.monitorColor ? `style="border-inline-start-color: ${escapeHtml(item.monitorColor)}"` : ''}>
         <div class="item-source">
           ${escapeHtml(item.source)}
           ${renderCredibilityBadge(item.source, item)}
@@ -800,6 +1054,8 @@ export class NewsPanel extends Panel {
       .join('');
 
     this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'));
+
+    this.scheduleAutoTranslateRenderedNews();
   }
 
   private renderClusters(clusters: ClusteredEvent[]): void {
@@ -884,6 +1140,7 @@ export class NewsPanel extends Panel {
         .map(p => this.renderClusterHtmlSafely(p.cluster, p.isNew, p.shouldHighlight, p.showNewTag))
         .join('');
       this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'));
+      this.scheduleAutoTranslateRenderedNews();
     }
     this.refreshRelatedAssetsAfterLazyTables(sorted);
   }
@@ -1031,7 +1288,7 @@ export class NewsPanel extends Panel {
     ].filter(Boolean).join(' ');
 
     return `
-      <div class="${itemClasses}" ${cluster.monitorColor ? `style="border-inline-start-color: ${escapeHtml(cluster.monitorColor)}"` : ''} data-cluster-id="${escapeHtml(cluster.id)}" data-news-id="${escapeHtml(cluster.primaryLink)}">
+      <div class="${itemClasses}" ${cluster.monitorColor ? `style="border-inline-start-color: ${escapeHtml(cluster.monitorColor)}"` : ''} data-source-lang="${escapeHtml(cluster.allItems.find(item => item.link === cluster.primaryLink)?.lang ?? '')}" data-cluster-id="${escapeHtml(cluster.id)}" data-news-id="${escapeHtml(cluster.primaryLink)}">
         <div class="item-source">
           ${tierBadge}
           ${escapeHtml(cluster.primarySource)}
@@ -1059,6 +1316,12 @@ export class NewsPanel extends Panel {
   }
 
   private setupContentDelegation(): void {
+    this.content.addEventListener(
+      'scroll',
+      () => this.scheduleAutoTranslateRenderedNews(),
+      { passive: true },
+    );
+
     this.content.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
 
@@ -1097,6 +1360,40 @@ export class NewsPanel extends Panel {
       const translateBtn = target.closest<HTMLElement>('.item-translate-btn');
       if (translateBtn) {
         e.stopPropagation();
+
+        const originalTitle = translateBtn.dataset.originalTitle;
+        const translatedTitle = translateBtn.dataset.translatedTitle;
+
+        if (originalTitle !== undefined && translatedTitle !== undefined) {
+          const item = translateBtn.closest<HTMLElement>('.item');
+          const titleEl = item?.querySelector<HTMLElement>('.item-title');
+
+          if (!item || !titleEl) return;
+
+          const showOriginal = translateBtn.dataset.showingOriginal !== 'true';
+          titleEl.textContent = showOriginal ? originalTitle : translatedTitle;
+
+          const originalSnippet = translateBtn.dataset.originalSnippet;
+          const translatedSnippet = translateBtn.dataset.translatedSnippet;
+          const snippetEl = item.querySelector<HTMLElement>('.item-snippet');
+
+          if (
+            snippetEl &&
+            originalSnippet !== undefined &&
+            translatedSnippet !== undefined
+          ) {
+            snippetEl.textContent = showOriginal
+              ? originalSnippet
+              : translatedSnippet;
+          }
+
+          translateBtn.dataset.showingOriginal = String(showOriginal);
+          translateBtn.title = showOriginal
+            ? 'نمایش ترجمه فارسی'
+            : 'نمایش متن اصلی';
+          return;
+        }
+
         const text = translateBtn.dataset.text;
         if (text) this.handleTranslate(translateBtn, text);
         return;

@@ -2266,6 +2266,54 @@ export class PanelLayoutManager implements AppModule {
 
     this.lazyImportedPanel('strategic-posture', () => import('@/components/StrategicPosturePanel'), 'StrategicPosturePanel', (StrategicPosturePanel) => {
       const strategicPosturePanel = new StrategicPosturePanel(() => this.ctx.allNews);
+
+      /*
+       * Rasadyar Strategic Assessment Engine v1
+       *
+       * Runs a multi-source strategic assessment over live news,
+       * canonical/cross-module alerts and cached military posture.
+       */
+      void import(
+        '@/features/strategic-posture/assessmentPanel'
+      ).then(
+        ({
+          installStrategicAssessmentPanel,
+        }) => {
+          installStrategicAssessmentPanel(
+            () => this.ctx.allNews
+          );
+        }
+      ).catch(
+        (
+          error
+        ) => {
+          console.error(
+            '[StrategicAssessment] install failed',
+            error
+          );
+        }
+      );
+
+      void import(
+        '@/features/strategic-posture/operationalActions'
+      ).then(
+        ({
+          installStrategicPostureOperationalActions,
+        }) => {
+          installStrategicPostureOperationalActions(
+            () => this.ctx.allNews
+          );
+        }
+      ).catch(
+        (
+          error
+        ) => {
+          console.error(
+            '[StrategicPosture] failed to install operational actions',
+            error
+          );
+        }
+      );
       strategicPosturePanel.setLocationClickHandler((lat, lon) => {
         this.ctx.map?.setCenter(lat, lon, 4);
       });
@@ -2423,6 +2471,17 @@ export class PanelLayoutManager implements AppModule {
     );
     this.lazyPanel('climate-news', () =>
       this.importPanel('climate-news', () => import('@/components/ClimateNewsPanel'), 'ClimateNewsPanel', (ClimateNewsPanel) => new ClimateNewsPanel()),
+    );
+
+    this.lazyImportedPanel(
+      'iran-live-news',
+      () => import('@/components/IranLiveNewsPanel'),
+      'IranLiveNewsPanel',
+      (IranLiveNewsPanel) => {
+        return new IranLiveNewsPanel(
+          () => this.ctx.allNews
+        );
+      },
     );
 
     this.lazyImportedPanel('live-news', () => import('@/components/LiveNewsPanel'), 'LiveNewsPanel', (LiveNewsPanel, module) => {
@@ -2820,7 +2879,7 @@ export class PanelLayoutManager implements AppModule {
       pan: { x: 0, y: 0 },
       view: this.ctx.isMobile ? this.ctx.resolvedLocation : 'global',
       layers: this.ctx.mapLayers,
-      timeRange: '7d',
+      timeRange: '1h',
     }, preferGlobe, {
       isFreeTierFallbackActive: this.callbacks.isFreeTierFallbackActive,
     });

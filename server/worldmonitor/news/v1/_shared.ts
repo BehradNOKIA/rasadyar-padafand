@@ -134,16 +134,35 @@ Rules:
     userPrompt = isTechVariant
       ? `Each headline is a separate story. What's the key tech trend?\n${headlineText}${intelSection}`
       : `Each headline is a separate story. What's the key pattern or risk?\n${headlineText}${intelSection}`;
-  } else if (opts.mode === 'translate') {
-    const targetLang = opts.variant;
-    systemPrompt = `You are a professional news translator. Translate the following news headlines/summaries into ${targetLang}.
+   } else if (opts.mode === 'translate') {
+  const targetLangMap: Record<string, string> = {
+    fa: 'Persian (Farsi)',
+    ar: 'Arabic',
+    tr: 'Turkish',
+    ru: 'Russian',
+    zh: 'Chinese',
+    es: 'Spanish',
+    fr: 'French',
+    de: 'German',
+  };
+
+  const targetLang = targetLangMap[opts.variant] || opts.variant;
+
+  systemPrompt = `You are a professional news translator.
+
+Translate the following news headline into ${targetLang}.
+
 Rules:
-- Maintain the original tone and journalistic style.
-- Do NOT add any conversational filler (e.g., "Here is the translation").
+- Preserve the original meaning.
+- Use formal journalistic language.
+- Do NOT summarize.
+- Do NOT add explanations.
 - Output ONLY the translated text.
-- If the text is already in ${targetLang}, return it as is.`;
-    userPrompt = `Translate to ${targetLang}:\n${headlines[0]}`;
-  } else {
+- Keep names of people, organizations and places accurate.`;
+
+  userPrompt = `Translate to ${targetLang}:
+${headlines[0]}`;
+} else {
     systemPrompt = isTechVariant
       ? `${dateContext}\n\nPick the most important tech headline and summarize it in 2 concise sentences (under 60 words). Each headline is a separate story - NEVER merge facts from different headlines. Focus on startups, AI, funding, products. Ignore politics unless directly about tech regulation.${langInstruction}`
       : `${dateContext}\n\nPick the most important headline and summarize it in 2 concise sentences (under 60 words). Each headline is a separate, unrelated story - NEVER merge people or facts from different headlines. Lead with substance. NEVER start with "Breaking news" or "Tonight".${langInstruction}`;

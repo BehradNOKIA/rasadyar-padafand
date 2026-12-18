@@ -12,7 +12,7 @@ The inventory is **generated, not hand-written**: `scripts/source-attribution.mj
 ## Observed Source Inventory
 
 {/* BEGIN GENERATED SOURCE ATTRIBUTION */}
-This generated inventory covers **750 active source hosts** representing **744 active providers** (**319 structured/API**, **463 feed**, and **30 operational-status** hosts). It is derived from source declarations in `scripts/`, `server/`, `api/`, and `src/`. Each row shows the configured provider identity and where the source is referenced. Syndication transports such as FeedBurner and Google News remain listed as hosts and are not counted as publishers.
+This generated inventory covers **759 active source hosts** representing **753 active providers** (**328 structured/API**, **463 feed**, and **30 operational-status** hosts). It is derived from source declarations in `scripts/`, `server/`, `api/`, and `src/`. Each row shows the configured provider identity and where the source is referenced. Syndication transports such as FeedBurner and Google News remain listed as hosts and are not counted as publishers.
 
 | Provider | Observed surface |
 | --- | --- |
@@ -29,8 +29,8 @@ This generated inventory covers **750 active source hosts** representing **744 a
 | acleddata.com (acleddata.com) | structured — scripts/seed-conflict-intel.mjs, scripts/seed-unrest-events.mjs, scripts/shared/acled-oauth.mjs, server/_shared/acled-auth.ts, +1 more |
 | actualite.cd (actualite.cd) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
 | ActuNiger (actuniger.com) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
-| adsb.fi Open Data (opendata.adsb.fi) | structured — scripts/seed-military-flights.mjs, src/components/MapPopup.ts |
-| adsb.lol (api.adsb.lol) | structured — scripts/ais-relay.cjs, scripts/seed-military-flights.mjs, src/components/MapPopup.ts |
+| adsb.fi Open Data (opendata.adsb.fi) | structured — scripts/seed-military-flights.mjs, server/worldmonitor/aviation/v1/track-aircraft.ts, src/components/MapPopup.ts |
+| adsb.lol (api.adsb.lol) | structured — scripts/ais-relay.cjs, scripts/seed-military-flights.mjs, server/worldmonitor/aviation/v1/track-aircraft.ts, src/components/MapPopup.ts |
 | ae.usembassy.gov (ae.usembassy.gov) | structured — scripts/seed-security-advisories.mjs |
 | aerotime.aero (aerotime.aero) | structured — scripts/seed-aviation.mjs, server/worldmonitor/aviation/v1/list-aviation-news.ts |
 | agentskills.io (agentskills.io) | structured — api/skills/fetch-agentskills.ts |
@@ -64,6 +64,7 @@ This generated inventory covers **750 active source hosts** representing **744 a
 | api.iea.org (api.iea.org) | structured — scripts/seed-iea-oil-stocks.mjs |
 | api.imf.org (api.imf.org) | structured — scripts/_seed-utils.mjs, scripts/seed-gold-cb-reserves.mjs |
 | api.indexnow.org (api.indexnow.org) | structured — scripts/seo-indexnow-submit.mjs |
+| api.open-meteo.com (api.open-meteo.com) | structured — src/components/DeckGLMap.ts |
 | api.ossinsight.io (api.ossinsight.io) | structured — scripts/seed-research.mjs |
 | api.planespotters.net (api.planespotters.net) | structured — server/worldmonitor/military/v1/get-wingbits-live-flight.ts |
 | api.rainviewer.com (api.rainviewer.com) | structured — src/components/DeckGLMap.ts |
@@ -287,7 +288,7 @@ This generated inventory covers **750 active source hosts** representing **744 a
 | Gazeta Wyborcza (wyborcza.pl) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
 | gcaptain.com (gcaptain.com) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
 | geo.tv (geo.tv) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
-| geocoding-api.open-meteo.com (geocoding-api.open-meteo.com) | structured — src/components/LiveWebcamsPanel.ts |
+| geocoding-api.open-meteo.com (geocoding-api.open-meteo.com) | structured — src/components/DeckGLMap.ts, src/components/LiveWebcamsPanel.ts |
 | geospatial-usace.opendata.arcgis.com (geospatial-usace.opendata.arcgis.com) | structured — scripts/fetch-mirta-bases.mjs |
 | ghoapi.azureedge.net (ghoapi.azureedge.net) | structured — scripts/seed-resilience-static.mjs |
 | github.blog (github.blog) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
@@ -384,7 +385,7 @@ This generated inventory covers **750 active source hosts** representing **744 a
 | lnc-abc-news.tubi.video (lnc-abc-news.tubi.video) | feed — src/components/LiveNewsPanel.ts |
 | lobste.rs (lobste.rs) | feed+structured — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts, src/config/variants/tech.ts |
 | Local development transport (localhost) | feed+structured — scripts/ais-relay.cjs, server/worldmonitor/research/v1/list-tech-events.ts, src/components/LiveNewsPanel.ts, src/services/wm-session.ts |
-| Local loopback transport (127.0.0.1) | feed+structured — src/components/LiveNewsPanel.ts, src/services/runtime.ts |
+| Local loopback transport (127.0.0.1) | feed+structured — server/gateway.ts, src/components/LiveNewsPanel.ts, src/services/runtime.ts |
 | lowyinstitute.org (lowyinstitute.org) | feed — src/config/feeds.ts |
 | macleans.ca (macleans.ca) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
 | Mada Masr (madamasr.com) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
@@ -461,6 +462,7 @@ This generated inventory covers **750 active source hosts** representing **744 a
 | Parallel Search MCP (search.parallel.ai) | structured — src/services/mcp-store.ts |
 | patents.google.com (patents.google.com) | structured — scripts/_defense-patents-source.mjs |
 | pe-fa-lp02a.9c9media.com (pe-fa-lp02a.9c9media.com) | feed — src/components/LiveNewsPanel.ts |
+| Pentagon Pizza Alert (pentagonpizzaalert.com) | structured — scripts/ais-relay.cjs |
 | phys.org (phys.org) | structured — scripts/seed-climate-news.mjs |
 | pitchbook.com (pitchbook.com) | feed+structured — src/config/feeds.ts, src/config/variants/tech.ts |
 | pk.usembassy.gov (pk.usembassy.gov) | structured — scripts/seed-security-advisories.mjs |
@@ -691,6 +693,7 @@ This generated inventory covers **750 active source hosts** representing **744 a
 | www.ansa.it (www.ansa.it) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
 | www.anthropic.com (www.anthropic.com) | Excluded / candidate — No current fetch observed |
 | www.asahi.com (www.asahi.com) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
+| www.asriran.com (www.asriran.com) | structured — src/services/iran-domestic-news.ts |
 | www.atlanticcouncil.org (www.atlanticcouncil.org) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
 | www.atv.hu (www.atv.hu) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
 | www.australianmining.com.au (www.australianmining.com.au) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
@@ -768,6 +771,7 @@ This generated inventory covers **750 active source hosts** representing **744 a
 | www.google.com (www.google.com) | structured — scripts/ais-relay.cjs, src/components/AviationCommandBar.ts, src/components/MapPopup.ts |
 | www.gov.br (www.gov.br) | structured — scripts/seed-fuel-prices.mjs |
 | www.gov.uk (www.gov.uk) | feed+structured — scripts/seed-fuel-prices.mjs, scripts/seed-security-advisories.mjs, src/config/feeds.ts |
+| www.hamshahrionline.ir (www.hamshahrionline.ir) | structured — src/services/iran-domestic-news.ts |
 | www.handybulk.com (www.handybulk.com) | structured — scripts/seed-supply-chain-trade.mjs |
 | www.hotnews.ro (www.hotnews.ro) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
 | www.hurriyet.com.tr (www.hurriyet.com.tr) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
@@ -778,12 +782,16 @@ This generated inventory covers **750 active source hosts** representing **744 a
 | www.index.hr (www.index.hr) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
 | www.infobae.com (www.infobae.com) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
 | www.ipolitics.ca (www.ipolitics.ca) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
+| www.irib-news.ir (www.irib-news.ir) | structured — src/services/iran-domestic-news.ts |
+| www.irna.ir (www.irna.ir) | structured — src/services/iran-domestic-news.ts |
 | www.irrawaddy.com (www.irrawaddy.com) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
+| www.isna.ir (www.isna.ir) | structured — src/services/iran-domestic-news.ts |
 | www.jeuneafrique.com (www.jeuneafrique.com) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
 | www.jodidata.org (www.jodidata.org) | structured — scripts/seed-jodi-gas.mjs, scripts/seed-jodi-oil.mjs |
 | www.jpost.com (www.jpost.com) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
 | www.justice.gov (www.justice.gov) | Excluded / candidate — No current fetch observed |
 | www.jutarnji.hr (www.jutarnji.hr) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
+| www.khabaronline.ir (www.khabaronline.ir) | structured — src/services/iran-domestic-news.ts |
 | www.lapresse.ca (www.lapresse.ca) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
 | www.lasillavacia.com (www.lasillavacia.com) | feed — src/config/feeds.ts |
 | www.ledevoir.com (www.ledevoir.com) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
@@ -795,6 +803,7 @@ This generated inventory covers **750 active source hosts** representing **744 a
 | www.livescience.com (www.livescience.com) | feed — src/config/feeds.ts |
 | www.lrt.lt (www.lrt.lt) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
 | www.mbie.govt.nz (www.mbie.govt.nz) | structured — scripts/seed-fuel-prices.mjs |
+| www.mehrnews.com (www.mehrnews.com) | structured — src/services/iran-domestic-news.ts |
 | www.miit.gov.cn (www.miit.gov.cn) | structured — scripts/china-policy/adapters.mjs |
 | www.militarytimes.com (www.militarytimes.com) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |
 | www.mining-technology.com (www.mining-technology.com) | feed — server/worldmonitor/news/v1/_feeds.ts, src/config/feeds.ts |

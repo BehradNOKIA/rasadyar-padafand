@@ -598,7 +598,7 @@ textarea {
 
     /*
        Docked to the application frame:
-       66px application header; add space only for a populated banner.
+       40px reserved top slot + 66px application header.
        This keeps the rail below the header instead of floating over it.
     */
     top: var(--rs-sidebar-top, 66px) !important;
@@ -2646,11 +2646,92 @@ input {
   }
 }
 /* END RASADYAR_MAP_TIME_HEADER_V2 */
-/* RASADYAR-UI-001: prevent unwanted horizontal scrolling of the outer sidebar. */
-html .dashboard-tabs-bar {
-    overflow: hidden !important;
-    scrollbar-width: none !important;
+/* =========================================================
+   PizzINT — isolate popup controls from Rasadyar header rules
+   ========================================================= */
+
+.header .pizzint-panel .pizzint-close {
+    min-height: 0 !important;
+    width: auto !important;
+    height: auto !important;
+    padding: 0 !important;
+
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+
+    box-shadow: none !important;
+    transform: none !important;
+
+    color: var(--text-faint) !important;
+    line-height: 1 !important;
 }
+
+.header .pizzint-panel .pizzint-close:hover {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    transform: none !important;
+    color: var(--accent) !important;
+}
+
+/* PizzINT popup must be allowed to extend below the header */
+.header,
+.header-left,
+.pizzint-indicator {
+    overflow: visible !important;
+}
+
+.pizzint-panel {
+    z-index: 1100;
+}
+
+/* Keep Rasadyar header sizing consistent with the actual header */
+.header-left {
+    min-height: 40px;
+}
+
+
+
+/* RASADYAR-UI-001 */
+
+.dashboard-tabs-bar {
+    overflow: hidden !important;
+}
+
+@media (min-width: 1151px) {
+    .dashboard-tabs-bar .dashboard-tablist,
+    .dashboard-tabs-bar .dashboard-tab,
+    .dashboard-tabs-bar .dashboard-tab-label,
+    .dashboard-tabs-bar .dashboard-tab-add {
+        box-sizing: border-box !important;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .dashboard-tabs-bar .dashboard-tablist {
+        overflow-x: hidden !important;
+        overflow-y: auto !important;
+    }
+
+    .dashboard-tabs-bar .dashboard-tab-label {
+        flex: 1 1 0;
+        min-width: 0 !important;
+        max-width: 100% !important;
+    }
+
+    .dashboard-tabs-bar .dashboard-tab-close {
+        flex: 0 0 auto;
+    }
+
+    .dashboard-tabs-bar .dashboard-tab-rename {
+        box-sizing: border-box;
+        flex: 1 1 0;
+        min-width: 0;
+        max-width: 100%;
+    }
+}
+
 
 /* RASADYAR-UI-002: reclaim unused shell space without hiding live banners. */
 html.wm-pro-banner-reserved #proBannerSlot:empty {
@@ -2675,4 +2756,3 @@ html.wm-pro-banner-reserved #proBannerSlot:empty {
         min-height: 0 !important;
     }
 }
-

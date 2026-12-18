@@ -1146,7 +1146,7 @@ export class EventHandlerManager implements AppModule {
     this.ctx.map?.setLayers(mapLayers);
     this.applyMissionMapLayerTransitions(previousMapLayers, mapLayers);
     this.ctx.map?.setView('global');
-    this.ctx.map?.setTimeRange('7d');
+    this.ctx.map?.setTimeRange('1h');
     this.callbacks.mountLiveNewsIfReady?.();
     this.callbacks.syncDataFreshnessWithLayers();
     this.scheduleMissionDataRefresh();

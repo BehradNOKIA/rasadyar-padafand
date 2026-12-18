@@ -11,6 +11,9 @@
       "status": "excluded",
       "references": [
         {
+          "path": "server/gateway.ts"
+        },
+        {
           "path": "src/components/LiveNewsPanel.ts"
         },
         {
@@ -466,6 +469,9 @@
           "path": "scripts/seed-military-flights.mjs"
         },
         {
+          "path": "server/worldmonitor/aviation/v1/track-aircraft.ts"
+        },
+        {
           "path": "src/components/MapPopup.ts"
         }
       ]
@@ -887,6 +893,20 @@
       "references": [
         {
           "path": "scripts/seo-indexnow-submit.mjs"
+        }
+      ]
+    },
+    {
+      "host": "api.open-meteo.com",
+      "provider": "api.open-meteo.com",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider terms for this upstream API/dataset; verify before redistribution",
+      "attribution": "Credit api.open-meteo.com and link to the original upstream API/dataset.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "src/components/DeckGLMap.ts"
         }
       ]
     },
@@ -4426,6 +4446,9 @@
       "status": "terms-review",
       "references": [
         {
+          "path": "src/components/DeckGLMap.ts"
+        },
+        {
           "path": "src/components/LiveWebcamsPanel.ts"
         }
       ]
@@ -6733,6 +6756,9 @@
           "path": "scripts/seed-military-flights.mjs"
         },
         {
+          "path": "server/worldmonitor/aviation/v1/track-aircraft.ts"
+        },
+        {
           "path": "src/components/MapPopup.ts"
         }
       ]
@@ -6974,6 +7000,20 @@
       "references": [
         {
           "path": "src/components/LiveNewsPanel.ts"
+        }
+      ]
+    },
+    {
+      "host": "pentagonpizzaalert.com",
+      "provider": "Pentagon Pizza Alert",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider website terms apply; verify before redistribution",
+      "attribution": "Credit Pentagon Pizza Alert and link to the original source page.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/ais-relay.cjs"
         }
       ]
     },
@@ -10470,6 +10510,20 @@
       ]
     },
     {
+      "host": "www.asriran.com",
+      "provider": "www.asriran.com",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider terms for this upstream API/dataset; verify before redistribution",
+      "attribution": "Credit www.asriran.com and link to the original upstream API/dataset.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "src/services/iran-domestic-news.ts"
+        }
+      ]
+    },
+    {
       "host": "www.atlanticcouncil.org",
       "provider": "www.atlanticcouncil.org",
       "kind": "feed",
@@ -11844,6 +11898,20 @@
       ]
     },
     {
+      "host": "www.hamshahrionline.ir",
+      "provider": "www.hamshahrionline.ir",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider terms for this upstream API/dataset; verify before redistribution",
+      "attribution": "Credit www.hamshahrionline.ir and link to the original upstream API/dataset.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "src/services/iran-domestic-news.ts"
+        }
+      ]
+    },
+    {
       "host": "www.handelsblatt.com",
       "provider": "Handelsblatt",
       "kind": "feed",
@@ -12073,6 +12141,34 @@
       ]
     },
     {
+      "host": "www.irib-news.ir",
+      "provider": "www.irib-news.ir",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider terms for this upstream API/dataset; verify before redistribution",
+      "attribution": "Credit www.irib-news.ir and link to the original upstream API/dataset.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "src/services/iran-domestic-news.ts"
+        }
+      ]
+    },
+    {
+      "host": "www.irna.ir",
+      "provider": "www.irna.ir",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider terms for this upstream API/dataset; verify before redistribution",
+      "attribution": "Credit www.irna.ir and link to the original upstream API/dataset.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "src/services/iran-domestic-news.ts"
+        }
+      ]
+    },
+    {
       "host": "www.irrawaddy.com",
       "provider": "www.irrawaddy.com",
       "kind": "feed",
@@ -12086,6 +12182,20 @@
         },
         {
           "path": "src/config/feeds.ts"
+        }
+      ]
+    },
+    {
+      "host": "www.isna.ir",
+      "provider": "www.isna.ir",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider terms for this upstream API/dataset; verify before redistribution",
+      "attribution": "Credit www.isna.ir and link to the original upstream API/dataset.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "src/services/iran-domestic-news.ts"
         }
       ]
     },
@@ -12163,6 +12273,20 @@
         },
         {
           "path": "src/config/feeds.ts"
+        }
+      ]
+    },
+    {
+      "host": "www.khabaronline.ir",
+      "provider": "www.khabaronline.ir",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider terms for this upstream API/dataset; verify before redistribution",
+      "attribution": "Credit www.khabaronline.ir and link to the original upstream API/dataset.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "src/services/iran-domestic-news.ts"
         }
       ]
     },
@@ -12347,6 +12471,20 @@
       "references": [
         {
           "path": "scripts/seed-fuel-prices.mjs"
+        }
+      ]
+    },
+    {
+      "host": "www.mehrnews.com",
+      "provider": "www.mehrnews.com",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider terms for this upstream API/dataset; verify before redistribution",
+      "attribution": "Credit www.mehrnews.com and link to the original upstream API/dataset.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "src/services/iran-domestic-news.ts"
         }
       ]
     },

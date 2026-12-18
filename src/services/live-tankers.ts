@@ -92,6 +92,45 @@ async function fetchOne(c: ChokepointRegistryEntry, signal?: AbortSignal): Promi
   return resp.snapshot?.tankerReports ?? [];
 }
 
+
+/**
+ * Fetch all available AIS vessel types inside the visible map bounds.
+ * The 9-degree limit leaves room for server-side integer quantization.
+ */
+export async function fetchLiveVesselsForBounds(
+  bbox: {
+    swLat: number;
+    swLon: number;
+    neLat: number;
+    neLon: number;
+  },
+  options: { signal?: AbortSignal } = {},
+): Promise<SnapshotCandidateReport[]> {
+  const width = bbox.neLon - bbox.swLon;
+  const height = bbox.neLat - bbox.swLat;
+
+  if (
+    !Object.values(bbox).every(Number.isFinite) ||
+    bbox.swLat < -90 || bbox.neLat > 90 ||
+    bbox.swLon < -180 || bbox.neLon > 180 ||
+    width <= 0 || height <= 0 ||
+    width > 9 || height > 9
+  ) {
+    return [];
+  }
+
+  const resp = await client.getVesselSnapshot(
+    {
+      ...bbox,
+      includeCandidates: false,
+      includeTankers: true,
+    },
+    { signal: options.signal },
+  );
+
+  return resp.snapshot?.tankerReports ?? [];
+}
+
 /**
  * Fetch tanker positions for a set of chokepoints, returning per-zone
  * results. Failed zones return their last successful data with `stale: true`;

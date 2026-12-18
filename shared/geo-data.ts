@@ -452,10 +452,32 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 24.7,
     lon: 46.7,
     location: 'Saudi Arabia',
-    keywords: ['saudi', 'riyadh', 'mbs', 'aramco', 'opec', 'saudi arabia'],
+    keywords: [
+      'saudi', 'riyadh', 'mbs', 'aramco', 'opec', 'saudi arabia',
+      'houthi', 'houthis', 'missile', 'ballistic missile', 'cruise missile',
+      'drone', 'air defense', 'intercepted', 'yanbu', 'makkah', 'mecca',
+      'najran', 'jizan', 'eastern province'
+    ],
     agencies: ['GIP', 'Saudi Royal Court', 'Aramco'],
-    description: 'Saudi Arabia power center. OPEC+ decisions. Regional influence.',
-    status: 'Monitoring',
+    description: 'Saudi capital and strategic command center. Renewed Houthi missile and drone attacks have targeted Riyadh and Saudi energy infrastructure.',
+    status: 'High Alert',
+    level: 'high',
+    escalationScore: 5,
+    escalationTrend: 'escalating',
+    escalationIndicators: [
+      'Houthi missile and drone attacks on Riyadh',
+      'Saudi Aramco infrastructure targeted',
+      'Repeated Saudi air-defense interceptions',
+      'Renewed Saudi-Houthi cross-border hostilities'
+    ],
+    history: {
+      lastMajorEvent: 'Houthi strike damaged Saudi Aramco building in Riyadh',
+      lastMajorEventDate: '2026-11-08',
+      precedentCount: 5,
+      precedentDescription: 'Cross-border missile and drone attacks since the Saudi intervention in Yemen, with renewed escalation in 2026',
+      cyclicalRisk: 'Escalation linked to Yemen, Red Sea and wider regional conflict',
+    },
+    whyItMatters: 'Saudi political and energy command center; repeated long-range missile and drone attack exposure.',
   },
   {
     id: 'cairo',
@@ -582,6 +604,51 @@ export const STRATEGIC_WATERWAYS: StrategicWaterway[] = [
 
 
 export const CONFLICT_ZONES: ConflictZone[] = [
+
+  {
+    id: 'saudi_yemen_border',
+    name: 'Saudi–Yemen Border Conflict',
+    coords: [
+      [41.4, 16.7],
+      [42.5, 16.4],
+      [43.8, 16.8],
+      [45.0, 17.2],
+      [46.5, 17.4],
+      [47.8, 18.1],
+      [48.2, 19.0],
+      [47.5, 20.2],
+      [46.0, 20.6],
+      [44.5, 20.2],
+      [43.0, 19.6],
+      [41.8, 18.6],
+      [41.4, 17.5],
+      [41.4, 16.7],
+    ],
+    center: [44.8, 18.7],
+    intensity: 'high',
+    parties: [
+      'Saudi Arabia',
+      'Houthis (Ansar Allah)',
+      'Saudi-led Coalition'
+    ],
+    casualties: 'Ongoing / variable',
+    displaced: 'Cross-border population risk; Yemen displacement ongoing',
+    keywords: [
+      'saudi', 'saudi arabia', 'yemen', 'houthi', 'houthis',
+      'jizan', 'najran', 'missile', 'drone', 'cross-border',
+      'saudi coalition'
+    ],
+    startDate: 'Nov 2026',
+    location: 'Saudi–Yemen border (Jizan and Najran regions)',
+    description: 'Renewed Saudi-Houthi cross-border hostilities involving missile and drone attacks on southern Saudi Arabia and Saudi military operations against Houthi targets in Yemen.',
+    keyDevelopments: [
+      'Missile and drone attacks on southern Saudi regions',
+      'Saudi air-defense interceptions',
+      'Renewed strikes against Houthi launch infrastructure',
+      'Escalation extending toward Riyadh and western Saudi Arabia'
+    ],
+  },
+
   {
     id: 'iran',
     name: 'Iran War Theater',

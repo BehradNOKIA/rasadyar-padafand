@@ -146,6 +146,7 @@ const PROVIDER_OVERRIDES = {
     status: 'reviewed',
   },
   'api.x.com': { provider: 'X API' },
+  'pentagonpizzaalert.com': { provider: 'Pentagon Pizza Alert' },
   'atbackend.sipri.org': { provider: 'SIPRI Arms Transfers Database' },
   'opendata.adsb.fi': { provider: 'adsb.fi Open Data' },
   'population.un.org': {
@@ -781,7 +782,7 @@ const PROVIDER_OVERRIDES = {
 // a provider-bearing override a separate, explicit lifecycle event instead of
 // something `--write` can silently normalize into the manifest.
 export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
-  sha256: '356db342addedfd023ab50429959d28f4036e8bef7ab62889573c36ab78f9667',
+  sha256: '4abe8179d305c68fb8ac15ed69793f0f19615a7506bd9fa3f6b488293e9cb8e5',
   reason: 'Collapse the reviewed BBC feed and language-edition hosts into one publisher while retaining prior provider identities.',
   // A URL cited here is scanned like any other: this file sits inside
   // SOURCE_ROOTS, so citing a host that is not already a registered source

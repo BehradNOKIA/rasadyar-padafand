@@ -6997,6 +6997,87 @@ const PIZZINT_REDIS_KEY = 'intelligence:pizzint:seed:v1';
 const PIZZINT_API = 'https://www.pizzint.watch/api/dashboard-data';
 const GDELT_BATCH_API = 'https://www.pizzint.watch/api/gdelt/batch';
 const DEFAULT_GDELT_PAIRS = 'usa_russia,russia_ukraine,usa_china,china_taiwan,usa_iran,usa_venezuela';
+
+const PPA_BASE_URL = 'https://pentagonpizzaalert.com/locations';
+
+const PPA_LOCATION_SLUGS = {
+  'District Pizza Palace': 'district-pizza-palace',
+  "Domino's Pizza": 'dominos-pizza',
+  'Extreme Pizza': 'extreme-pizza',
+  'Nighthawk Brewery & Pizza': 'nighthawk-brewery-pizza',
+  "Papa John's": 'papa-johns',
+  "Papa John's Pizza": 'papa-johns',
+  'Papa Johns Pizza': 'papa-johns',
+  'Pizza Hut': 'pizza-hut',
+  'Pizzato Pizza': 'pizzato-pizza',
+  'We, The Pizza': 'we-the-pizza',
+  'We The Pizza': 'we-the-pizza',
+  'Wiseguy Pizza': 'wiseguy-pizza',
+};
+
+function getPpaEasternWeekday() {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    weekday: 'short',
+  }).format(new Date());
+}
+
+async function fetchPpaHistoricalBaseline(locationName) {
+  const slug = PPA_LOCATION_SLUGS[locationName];
+  if (!slug) return null;
+
+  try {
+    const resp = await fetch(`${PPA_BASE_URL}/${slug}`, {
+      headers: {
+        Accept: 'text/html',
+        'User-Agent': CHROME_UA,
+      },
+      signal: AbortSignal.timeout(12_000),
+    });
+
+    if (!resp.ok) return null;
+
+    let page = await resp.text();
+
+    page = page
+      .replace(/\\\\u0025/g, '%')
+      .replace(/\\u0025/g, '%')
+      .replace(/\\\"/g, '"');
+
+    const day = getPpaEasternWeekday();
+
+    const patterns = [
+      new RegExp(
+        `"children":"${day}"[\\s\\S]{0,1200}?"children":"([0-9]{1,3})%"`,
+        'i'
+      ),
+      new RegExp(
+        `>${day}<[\\s\\S]{0,1200}?([0-9]{1,3})%`,
+        'i'
+      ),
+      new RegExp(
+        `\\b${day}\\b[\\s\\S]{0,1200}?([0-9]{1,3})%`,
+        'i'
+      ),
+    ];
+
+    for (const pattern of patterns) {
+      const match = page.match(pattern);
+      if (!match) continue;
+
+      const value = Number(match[1]);
+
+      if (Number.isFinite(value) && value >= 0 && value <= 100) {
+        return value;
+      }
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 let pizzintSeedInFlight = false;
 
 async function seedPizzint() {
@@ -7026,7 +7107,9 @@ async function seedPizzint() {
       percentageOfUsual: typeof d.percentage_of_usual === 'number' ? d.percentage_of_usual : 0,
       isSpike: !!d.is_spike,
       spikeMagnitude: typeof d.spike_magnitude === 'number' ? d.spike_magnitude : 0,
-      dataSource: d.data_source || '',
+      dataSource: typeof d.current_popularity === 'number'
+        ? (d.data_source || '')
+        : 'NO_DATA',
       recordedAt: d.recorded_at || '',
       dataFreshness: d.data_freshness === 'fresh' ? 'DATA_FRESHNESS_FRESH' : 'DATA_FRESHNESS_STALE',
       isClosedNow: !!d.is_closed_now,
@@ -7034,10 +7117,36 @@ async function seedPizzint() {
       lng: d.lng ?? 0,
     }));
 
+    // Fill missing LIVE readings with a clearly marked historical baseline.
+    // Baseline data is display-only and MUST NOT influence DEFCON/activity.
+    await Promise.all(
+      locations.map(async (location) => {
+        if (location.isClosedNow || location.dataSource !== 'NO_DATA') return;
+
+        const baseline = await fetchPpaHistoricalBaseline(location.name);
+
+        if (baseline === null) return;
+
+        location.currentPopularity = baseline;
+        location.dataSource = 'PPA_BASELINE';
+        location.dataFreshness = 'DATA_FRESHNESS_STALE';
+      })
+    );
+
     const openLocations = locations.filter((l) => !l.isClosedNow);
-    const activeSpikes = locations.filter((l) => l.isSpike).length;
-    const avgPop = openLocations.length > 0
-      ? openLocations.reduce((s, l) => s + l.currentPopularity, 0) / openLocations.length
+
+    // Only real LIVE measurements can influence operational scoring.
+    const reportingOpenLocations = openLocations.filter(
+      (l) =>
+        l.dataSource !== 'NO_DATA' &&
+        l.dataSource !== 'PPA_BASELINE'
+    );
+
+    const activeSpikes = reportingOpenLocations.filter((l) => l.isSpike).length;
+
+    const avgPop = reportingOpenLocations.length > 0
+      ? reportingOpenLocations.reduce((s, l) => s + l.currentPopularity, 0)
+        / reportingOpenLocations.length
       : 0;
 
     let adjusted = avgPop;
@@ -8074,6 +8183,79 @@ function updateVesselChokepoints(mmsi, lat, lon) {
 }
 
 function processRawUpstreamMessage(raw) {
+  // FIX: AISStream sends Class-A static/voyage data as
+  // MessageType=ShipStaticData with Message.ShipStaticData.Type.
+  // The older StaticDataReport/ReportB path alone leaves tankerReports empty.
+  try {
+    const __wm_msg =
+      Buffer.isBuffer(raw)
+        ? JSON.parse(raw.toString("utf8"))
+        : (typeof raw === "string" ? JSON.parse(raw) : raw);
+
+    if (
+      __wm_msg &&
+      (__wm_msg.MessageType === "ShipStaticData" ||
+       __wm_msg.MessageType === "StaticDataReport")
+    ) {
+      const __wm_sd =
+        __wm_msg.Message?.ShipStaticData ??
+        __wm_msg.Message?.StaticDataReport;
+
+      const __wm_mmsi = String(
+        __wm_msg.MetaData?.MMSI ??
+        __wm_sd?.UserID ??
+        ""
+      ).trim();
+
+      const __wm_shipType = Number(
+        __wm_sd?.Type ??
+        __wm_sd?.ReportB?.ShipType
+      );
+
+      if (
+        __wm_mmsi &&
+        Number.isFinite(__wm_shipType) &&
+        __wm_shipType > 0
+      ) {
+        const __wm_shipName = String(
+          __wm_sd?.Name ??
+          __wm_sd?.ReportA?.Name ??
+          __wm_msg.MetaData?.ShipName ??
+          ""
+        ).trim();
+
+        vesselMeta.set(__wm_mmsi, {
+          shipType: __wm_shipType,
+          shipName: __wm_shipName,
+          lastSeen: Date.now(),
+        });
+
+        const __wm_vessel = vessels.get(__wm_mmsi);
+
+        if (
+          __wm_vessel &&
+          __wm_shipType >= 80 &&
+          __wm_shipType <= 89
+        ) {
+          tankerReports.set(__wm_mmsi, {
+            mmsi: __wm_mmsi,
+            name: __wm_shipName || __wm_vessel.name || "",
+            lat: __wm_vessel.lat,
+            lon: __wm_vessel.lon,
+            shipType: __wm_shipType,
+            heading: __wm_vessel.heading,
+            speed: __wm_vessel.speed,
+            course: __wm_vessel.course,
+            timestamp: __wm_vessel.timestamp,
+          });
+        }
+      }
+    }
+  } catch {
+    // Existing AIS parser remains authoritative.
+  }
+
+
   messageCount++;
   if (messageCount % 5000 === 0) {
     const mem = process.memoryUsage();
@@ -8412,7 +8594,7 @@ function cleanupAggregates() {
       tankerReports.delete(mmsi);
     }
   }
-  evictMapByTimestamp(tankerReports, MAX_TANKER_REPORTS_PER_RESPONSE * 10, (report) => report.timestamp || 0);
+  evictMapByTimestamp(tankerReports, MAX_VESSEL_REPORTS_PER_RESPONSE * 10, (report) => report.timestamp || 0);
 
   // vesselMeta TTL eviction: drop entries older than VESSEL_META_TTL_MS so
   // long-running relays don't accumulate metadata for vessels that have
@@ -8571,12 +8753,12 @@ function getCandidateReportsSnapshot() {
     .slice(0, MAX_CANDIDATE_REPORTS);
 }
 
-// Server-side cap for tanker_reports per request — protects the response
+// Server-side cap for vessel reports per request — protects the response
 // payload from a misbehaving filter that returns thousands of vessels.
 // 200/zone × 6 chokepoints in worst case is well under any practical
 // CDN/edge payload budget. Energy Atlas live-tanker layer also caps
 // client-side on top of this.
-const MAX_TANKER_REPORTS_PER_RESPONSE = 200;
+const MAX_VESSEL_REPORTS_PER_RESPONSE = 200;
 
 /**
  * Parse a "bbox" query param of the form "swLat,swLon,neLat,neLon" into a
@@ -8608,16 +8790,28 @@ function parseBbox(raw) {
  *
  * @param {{ sw: {lat:number,lon:number}, ne: {lat:number,lon:number} } | null} bbox
  */
-function getTankerReportsSnapshot(bbox) {
-  let arr = Array.from(tankerReports.values());
+function getVesselReportsSnapshot(bbox) {
+  let arr = Array.from(vessels.values()).filter((r) => {
+    if (!Number.isFinite(r.lat) || !Number.isFinite(r.lon)) return false;
+    if (r.lat < -90 || r.lat > 90 || r.lon < -180 || r.lon > 180) return false;
+
+    // Viewport requests include all AIS vessel types.
+    // Preserve legacy tanker-only behavior when no bbox is supplied.
+    if (bbox) return true;
+
+    const type = Number(r.shipType);
+    return Number.isFinite(type) && type >= 60 && type <= 89;
+  });
+
   if (bbox) {
     arr = arr.filter(
       (r) => r.lat >= bbox.sw.lat && r.lat <= bbox.ne.lat &&
              r.lon >= bbox.sw.lon && r.lon <= bbox.ne.lon,
     );
   }
+
   arr.sort((a, b) => b.timestamp - a.timestamp);
-  return arr.slice(0, MAX_TANKER_REPORTS_PER_RESPONSE);
+  return arr.slice(0, MAX_VESSEL_REPORTS_PER_RESPONSE);
 }
 
 function buildSnapshot() {
@@ -10855,7 +11049,25 @@ const server = http.createServer(async (req, res) => {
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store',
     }, JSON.stringify(getRelayRollingMetrics()));
-  } else if (pathname === '/__test/seed-theater-posture' && RELAY_TEST_MODE) {
+
+    } else if (pathname.startsWith('/ais/vessels')) {
+      const url = new URL(req.url, `http://localhost:${PORT}`);
+      const limit = Math.min(
+        Number(url.searchParams.get('limit') || 20000),
+        20000
+      );
+
+      const vesselList = Array.from(vessels.values())
+        .slice(0, limit);
+
+      return sendCompressed(req, res, 200, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      }, JSON.stringify({
+        timestamp: new Date().toISOString(),
+        count: vesselList.length,
+        vessels: vesselList,
+      }));  } else if (pathname === '/__test/seed-theater-posture' && RELAY_TEST_MODE) {
     // Test-only seam: background seed loops are disabled in RELAY_TEST_MODE,
     // so tests trigger a single theater-posture cycle explicitly.
     await seedTheaterPosture();
@@ -10902,7 +11114,7 @@ const server = http.createServer(async (req, res) => {
       const payload = {
         ...lastSnapshot,
         candidateReports: includeCandidates ? getCandidateReportsSnapshot() : [],
-        tankerReports: includeTankers ? getTankerReportsSnapshot(bbox) : [],
+        tankerReports: includeTankers ? getVesselReportsSnapshot(bbox) : [],
       };
       sendCompressed(req, res, 200, {
         'Content-Type': 'application/json',
@@ -13146,6 +13358,7 @@ server.listen(PORT, () => {
   startClimateNewsSeedLoop();
   startChokepointFlowsSeedLoop();
   startPizzintSeedLoop();
+  connectUpstream();
   startDodoPriceSeedLoop();
 });
 

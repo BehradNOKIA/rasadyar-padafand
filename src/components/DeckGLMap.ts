@@ -1437,6 +1437,14 @@ export class DeckGLMap {
 
   // Data stores
   private hotspots: HotspotWithBreaking[];
+
+  // Live conflict activity derived from recent news.
+  // Static CONFLICT_ZONES remain the geographic baseline; this map controls
+  // their current visual intensity and automatically decays with news age.
+  private conflictZoneDynamicIntensity = new Map<
+    string,
+    'high' | 'medium' | 'low'
+  >();
   private earthquakes: Earthquake[] = [];
   private weatherAlerts: WeatherAlert[] = [];
   private canadaRoads: CanadaRoadRecord[] = [];
@@ -1454,7 +1462,16 @@ export class DeckGLMap {
   private iranEvents: IranEvent[] = [];
   private aisDisruptions: AisDisruptionEvent[] = [];
   private aisDensity: AisDensityZone[] = [];
-  private liveTankers: Array<{ mmsi: string; lat: number; lon: number; speed: number; shipType: number; name: string }> = [];
+  private liveTankers: Array<{
+    mmsi: string;
+    lat: number;
+    lon: number;
+    speed: number;
+    shipType: number;
+    name: string;
+    heading?: number;
+    course?: number;
+  }> = [];
   private liveTankersAbort: AbortController | null = null;
   private liveTankersTimer: ReturnType<typeof setInterval> | null = null;
   private cableAdvisories: CableAdvisory[] = [];
@@ -1815,7 +1832,1981 @@ export class DeckGLMap {
     this.cachedNightPolygon = null;
   }
 
+
+
+  // RASADYAR_WEATHER_V3
+
+  // RASADYAR_WEATHER_V4
+
+  // RASADYAR_WEATHER_V6
+
+  // RASADYAR_WEATHER_V71
+  // RASADYAR_WEATHER_V711
+
+  private rw711Stats: HTMLDivElement | null = null;
+  private rw711Tooltip: HTMLDivElement | null = null;
+
+  private rw711WindMax = 20;
+
+  private rw711Scale(): void {
+    const values = this.rw6Grid
+      .map(p => p.wind_speed_10m)
+      .filter(
+        (v): v is number =>
+          typeof v === 'number' &&
+          Number.isFinite(v)
+      );
+
+    if (!values.length) return;
+
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+
+    const avg = values.reduce(
+      (a, b) => a + b, 0
+    ) / values.length;
+
+    this.rw711WindMax = Math.max(
+      10, Math.ceil(max / 5) * 5
+    );
+
+    for (const mode of ['wind', 'wind_speed_10m']) {
+      const cfg = this.rw6Settings[mode];
+
+      if (cfg) {
+        cfg.min = 0;
+        cfg.max = this.rw711WindMax;
+      }
+    }
+
+    this.rw6UpdateLegend();
+
+    const stats = this.rw711Stats;
+    if (!stats) return;
+
+    stats.replaceChildren();
+
+    if (
+      this.rw6Mode !== 'wind' &&
+      this.rw6Mode !== 'wind_speed_10m'
+    ) {
+      stats.style.display = 'none';
+      return;
+    }
+
+    stats.style.display = 'block';
+
+    const caption = document.createElement('div');
+
+    caption.textContent =
+      'میانگین سرعت باد در نمای نقشه';
+
+    caption.style.cssText =
+      'font-size:10px;color:#91b9aa';
+
+    stats.appendChild(caption);
+
+    const number = document.createElement('div');
+
+    number.textContent =
+      avg.toFixed(1) + ' km/h';
+
+    number.dir = 'ltr';
+
+    number.style.cssText =
+      'font-size:25px;font-weight:700;' +
+      'color:#80f4c8;padding:6px 0;' +
+      'text-align:right;font-variant-numeric:tabular-nums';
+
+    stats.appendChild(number);
+
+    const range = document.createElement('div');
+
+    range.style.cssText =
+      'display:flex;justify-content:space-between;' +
+      'color:#c3e4d8;font-size:11px';
+
+    const low = document.createElement('span');
+    const high = document.createElement('span');
+
+    low.textContent =
+      'حداقل: ' + min.toFixed(1);
+
+    high.textContent =
+      'حداکثر: ' + max.toFixed(1);
+
+    range.append(low, high);
+    stats.appendChild(range);
+
+    const note = document.createElement('div');
+
+    note.textContent =
+      'مقیاس تطبیقی | km/h';
+
+    note.style.cssText =
+      'color:#76bca1;font-size:10px;margin-top:6px';
+
+    stats.appendChild(note);
+  }
+
+  private rw711HideTooltip(): void {
+    if (this.rw711Tooltip) {
+      this.rw711Tooltip.style.display = 'none';
+    }
+  }
+
+  private rw711Pointer = (
+    event: MouseEvent
+  ): void => {
+    const canvas = this.rw6Canvas;
+    const tooltip = this.rw711Tooltip;
+
+    if (!canvas || !tooltip) return;
+
+    if (
+      !this.rw6Grid.length ||
+      this.rw6Moving ||
+      this.rw6Mode === 'off' ||
+      !this.radarActive
+    ) {
+      this.rw711HideTooltip();
+      return;
+    }
+
+    const target = event.target;
+
+    if (
+      target instanceof Node &&
+      this.rwPanel?.contains(target)
+    ) {
+      this.rw711HideTooltip();
+      return;
+    }
+
+    const r = canvas.getBoundingClientRect();
+
+    const x = event.clientX - r.left;
+    const y = event.clientY - r.top;
+
+    if (
+      x < 0 || y < 0 ||
+      x > r.width || y > r.height ||
+      !r.width || !r.height
+    ) {
+      this.rw711HideTooltip();
+      return;
+    }
+
+    const key = this.rw6Mode === 'wind'
+      ? 'wind_speed_10m'
+      : this.rw6Mode;
+
+    const cfg = this.rw6Settings[this.rw6Mode];
+
+    if (!cfg) return;
+
+    const value = this.rw6Sample(
+      key,
+      x / r.width * canvas.width,
+      y / r.height * canvas.height
+    );
+
+    tooltip.textContent =
+      cfg.label + ': ' +
+      value.toFixed(1) + ' ' + cfg.unit;
+
+    tooltip.style.display = 'block';
+
+    tooltip.style.left =
+      Math.max(0, Math.min(
+        x + 15, r.width - 155
+      )) + 'px';
+
+    tooltip.style.top =
+      Math.max(0, Math.min(
+        y + 18, r.height - 38
+      )) + 'px';
+  };
+
+  private rw711Leave = (): void => {
+    this.rw711HideTooltip();
+  };
+
+  private rw711StartTooltip(): void {
+    const wrapper = this.container.querySelector(
+      '.deckgl-map-wrapper'
+    );
+
+    if (!wrapper || this.rw711Tooltip) return;
+
+    const tooltip = document.createElement('div');
+
+    tooltip.style.cssText =
+      'position:absolute;z-index:9;display:none;' +
+      'pointer-events:none;padding:7px 10px;' +
+      'background:rgba(5,25,19,.96);' +
+      'border:1px solid #43bd90;' +
+      'border-radius:6px;color:#b9f4dc;' +
+      'font-size:12px;white-space:nowrap;' +
+      'box-shadow:0 4px 16px #0008';
+
+    wrapper.appendChild(tooltip);
+
+    this.rw711Tooltip = tooltip;
+
+    wrapper.addEventListener(
+      'mousemove',
+      this.rw711Pointer as EventListener
+    );
+
+    wrapper.addEventListener(
+      'mouseleave',
+      this.rw711Leave
+    );
+  }
+
+  private rw711StopTooltip(): void {
+    const wrapper = this.container.querySelector(
+      '.deckgl-map-wrapper'
+    );
+
+    wrapper?.removeEventListener(
+      'mousemove',
+      this.rw711Pointer as EventListener
+    );
+
+    wrapper?.removeEventListener(
+      'mouseleave',
+      this.rw711Leave
+    );
+
+    this.rw711Tooltip?.remove();
+    this.rw711Tooltip = null;
+    this.rw711Stats = null;
+  }
+
+  private rw711Style(panel: HTMLDivElement): void {
+    panel.style.width = 'min(300px,78%)';
+
+    panel.style.background =
+      'linear-gradient(155deg,#102a21,#061913 75%)';
+
+    panel.style.border = '1px solid #285b46';
+    panel.style.borderRadius = '12px';
+    panel.style.padding = '11px';
+    panel.style.boxShadow =
+      '0 8px 28px rgba(0,0,0,.48)';
+
+    panel.style.scrollbarWidth = 'thin';
+    panel.style.scrollbarColor =
+      '#30694f #0b2119';
+
+    const icons: Record<string, string> = {
+      wind: '≋',
+      wind_speed_10m: '◴',
+      temperature_2m: '♨',
+      relative_humidity_2m: '◈',
+      cloud_cover: '☁',
+      pressure_msl: '◉',
+      off: '⏻'
+    };
+
+    const buttons =
+      panel.querySelectorAll<HTMLButtonElement>(
+        'button[data-weather-mode]'
+      );
+
+    for (const button of buttons) {
+      const mode = button.dataset.weatherMode ?? '';
+      const name = button.textContent ?? '';
+
+      button.replaceChildren();
+
+      const icon = document.createElement('span');
+
+      icon.textContent = icons[mode] ?? '·';
+
+      icon.style.cssText =
+        'display:block;font-size:20px;' +
+        'color:#83eac1;line-height:1.2';
+
+      const label = document.createElement('span');
+
+      label.textContent = name;
+
+      label.style.cssText =
+        'display:block;font-size:11px;' +
+        'margin-top:5px';
+
+      button.append(icon, label);
+
+      button.style.minHeight = '53px';
+      button.style.borderRadius = '7px';
+
+      button.style.transition =
+        'background .15s,border-color .15s';
+
+      button.style.borderColor =
+        mode === this.rw6Mode
+          ? '#54dba8'
+          : '#27513e';
+
+      button.addEventListener('click', () => {
+        for (const b of buttons) {
+          b.style.borderColor =
+            b.dataset.weatherMode === this.rw6Mode
+              ? '#54dba8'
+              : '#27513e';
+        }
+
+        this.rw711Scale();
+      });
+    }
+
+    const stats = document.createElement('div');
+
+    stats.style.cssText =
+      'display:none;padding:10px;margin:7px 0;' +
+      'background:#0b3024;' +
+      'border:1px solid #28634b;' +
+      'border-radius:8px';
+
+    this.rw711Stats = stats;
+
+    if (this.rw6Legend) {
+      this.rw6Legend.before(stats);
+
+      this.rw6Legend.style.borderRadius = '7px';
+
+      this.rw6Legend.style.background =
+        '#091f18';
+    } else {
+      panel.appendChild(stats);
+    }
+
+    const head = panel.firstElementChild;
+
+    if (head instanceof HTMLElement) {
+      head.style.paddingBottom = '9px';
+      head.style.borderBottom = '1px solid #28513f';
+
+      head.style.fontWeight = '700';
+
+      head.style.color = '#79e8b8';
+    }
+
+    if (this.rw6Status) {
+      this.rw6Status.style.cssText =
+        'font-size:10px;color:#8dc2ae;' +
+        'line-height:1.8;padding:6px 2px';
+    }
+
+    this.rw711StartTooltip();
+  }
+
+  private rw71Opacity = 80;
+  private rw71ParticleCount = 1000;
+  private rw71Speed = 1.2;
+
+  private rw71ApplyOpacity(): void {
+    if (!this.rw6Canvas) return;
+
+    this.rw6Canvas.style.opacity =
+      String(this.rw71Opacity / 100);
+  }
+
+  private rw71FormatTime(value: unknown): string {
+    const raw = String(value ?? '');
+
+    const date = new Date(
+      /Z$|[+-]\d{2}:\d{2}$/.test(raw)
+        ? raw
+        : raw + 'Z'
+    );
+
+    if (!Number.isFinite(date.getTime())) {
+      return 'زمان نامشخص';
+    }
+
+    return new Intl.DateTimeFormat('fa-IR', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+      timeZone: 'Asia/Tehran'
+    }).format(date);
+  }
+
+  private rw71ChangeMode(): void {
+    this.rw71ApplyOpacity();
+
+    if (
+      this.rw6Mode === 'off' ||
+      this.rw6Moving
+    ) {
+      this.rw6Schedule();
+      return;
+    }
+
+    if (
+      this.rw6Grid.length ===
+      this.rw6Rows * this.rw6Cols
+    ) {
+      this.rw6Clear();
+
+      if (this.rw6Mode === 'wind') {
+        this.rw6Animate();
+      } else {
+        this.rw6DrawScalar();
+      }
+
+      if (this.rw6Status) {
+        this.rw6Status.textContent =
+          'نمایش داده جوی دریافت‌شده | Open-Meteo';
+      }
+
+      return;
+    }
+
+    this.rw6Schedule();
+  }
+
+  private rw71Controls(panel: HTMLDivElement): void {
+    panel.style.width = 'min(285px,75%)';
+    panel.style.maxHeight = '84%';
+    panel.style.padding = '9px';
+
+    const header = panel.firstElementChild;
+
+    if (header instanceof HTMLElement) {
+      header.style.display = 'flex';
+      header.style.alignItems = 'center';
+      header.style.justifyContent = 'space-between';
+
+      const collapse = document.createElement('button');
+
+      collapse.textContent = '−';
+      collapse.title = 'جمع کردن پنل هواشناسی';
+
+      collapse.style.cssText =
+        'background:#104735;color:#fff;' +
+        'border:1px solid #278966;' +
+        'border-radius:5px;width:28px;' +
+        'height:25px;cursor:pointer';
+
+      const savedDisplays =
+        new Map<HTMLElement, string>();
+
+      let collapsed = false;
+
+      collapse.onclick = () => {
+        collapsed = !collapsed;
+
+        if (collapsed) {
+          savedDisplays.clear();
+
+          for (const child of Array.from(panel.children)) {
+            if (
+              child === header ||
+              !(child instanceof HTMLElement)
+            ) continue;
+
+            savedDisplays.set(
+              child, child.style.display
+            );
+
+            child.style.display = 'none';
+          }
+
+          collapse.textContent = '+';
+          collapse.title = 'باز کردن هواشناسی';
+        } else {
+          for (const [child, display] of savedDisplays) {
+            child.style.display = display;
+          }
+
+          collapse.textContent = '−';
+          collapse.title = 'جمع کردن هواشناسی';
+        }
+      };
+
+      header.appendChild(collapse);
+    }
+
+    const settings = document.createElement('details');
+
+    settings.style.cssText =
+      'margin:6px 0;padding:7px;' +
+      'background:#08241c;border-radius:6px;' +
+      'border:1px solid #17674f';
+
+    const summary = document.createElement('summary');
+
+    summary.textContent = '⚙ تنظیمات نمایش هواشناسی';
+
+    summary.style.cssText =
+      'cursor:pointer;color:#57e5b2;' +
+      'font-size:11px';
+
+    settings.appendChild(summary);
+
+    const addRange = (
+      label: string,
+      min: number,
+      max: number,
+      step: number,
+      value: number,
+      suffix: string,
+      change: (v: number) => void
+    ) => {
+      const group = document.createElement('div');
+
+      group.style.cssText = 'padding:6px 0';
+
+      const title = document.createElement('div');
+
+      title.textContent =
+        `${label}: ${value}${suffix}`;
+
+      title.style.cssText =
+        'font-size:11px;color:#d0eee4';
+
+      group.appendChild(title);
+
+      const input = document.createElement('input');
+
+      input.type = 'range';
+      input.min = String(min);
+      input.max = String(max);
+      input.step = String(step);
+      input.value = String(value);
+
+      input.style.cssText =
+        'width:100%;accent-color:#28d99b';
+
+      input.oninput = () => {
+        const v = Number(input.value);
+
+        title.textContent =
+          `${label}: ${v}${suffix}`;
+
+        change(v);
+      };
+
+      group.appendChild(input);
+      settings.appendChild(group);
+    };
+
+    addRange(
+      'شفافیت لایه',
+      0, 100, 5,
+      this.rw71Opacity, '%',
+      v => {
+        this.rw71Opacity = v;
+        this.rw71ApplyOpacity();
+      }
+    );
+
+    addRange(
+      'تعداد ذرات باد',
+      300, 1800, 100,
+      this.rw71ParticleCount, '',
+      v => {
+        this.rw71ParticleCount = v;
+
+        if (
+          this.rw6Mode === 'wind' &&
+          this.rw6Grid.length &&
+          !this.rw6Moving
+        ) {
+          this.rw6Animate();
+        }
+      }
+    );
+
+    addRange(
+      'سرعت انیمیشن',
+      0.5, 3, 0.1,
+      this.rw71Speed, 'x',
+      v => {
+        this.rw71Speed = v;
+      }
+    );
+
+    if (this.rw6Status) {
+      this.rw6Status.after(settings);
+    } else {
+      panel.appendChild(settings);
+    }
+  }
+
+
+  private rw6Canvas: HTMLCanvasElement | null = null;
+  private rw6Legend: HTMLDivElement | null = null;
+  private rw6Status: HTMLDivElement | null = null;
+
+  private rw6Mode = 'wind';
+
+  private rw6Grid: Array<Record<string, number>> = [];
+  private rw6Cols = 7;
+  private rw6Rows = 5;
+
+  private rw6Raf = 0;
+  private rw6Timer: ReturnType<typeof setTimeout> | null = null;
+  private rw6Refresh: ReturnType<typeof setInterval> | null = null;
+
+  private rw6Abort: AbortController | null = null;
+
+  private rw6Particles: Array<{
+    x: number;
+    y: number;
+    age: number;
+  }> = [];
+
+  private rw6Moving = false;
+
+  private rw6Settings: Record<string, {
+    label: string;
+    unit: string;
+    min: number;
+    max: number;
+  }> = {
+    wind: {
+      label: 'جریان باد',
+      unit: 'km/h',
+      min: 0,
+      max: 100
+    },
+    wind_speed_10m: {
+      label: 'سرعت باد',
+      unit: 'km/h',
+      min: 0,
+      max: 100
+    },
+    temperature_2m: {
+      label: 'دما',
+      unit: '°C',
+      min: -30,
+      max: 50
+    },
+    relative_humidity_2m: {
+      label: 'رطوبت',
+      unit: '%',
+      min: 0,
+      max: 100
+    },
+    cloud_cover: {
+      label: 'پوشش ابر مدل',
+      unit: '%',
+      min: 0,
+      max: 100
+    },
+    pressure_msl: {
+      label: 'فشار هوا',
+      unit: 'hPa',
+      min: 970,
+      max: 1050
+    }
+  };
+
+  private rw6Color(t: number): string {
+    t = Math.max(0, Math.min(1, t));
+
+
+    const colors: Array<[number, number, number]> = [
+      [35, 84, 222],
+      [40, 216, 238],
+      [38, 214, 90],
+      [231, 229, 44],
+      [255, 138, 36],
+      [237, 48, 48]
+    ];
+
+    const scaled = t * (colors.length - 1);
+    const i = Math.floor(scaled);
+    const f = scaled - i;
+
+    const a = colors[i] ?? colors[0]!;
+    const b = colors[i + 1] ?? a;
+
+    const rgb = [0, 1, 2].map(k =>
+      Math.round(
+        (a[k] ?? 0) * (1-f) +
+        (b[k] ?? 0) * f
+      )
+    );
+
+    return `rgb(${rgb.join(',')})`;
+
+  }
+
+  private rw6UpdateLegend(): void {
+    if (!this.rw6Legend) return;
+
+    const cfg = this.rw6Settings[this.rw6Mode];
+
+    this.rw6Legend.replaceChildren();
+
+    if (!cfg) return;
+
+    const title = document.createElement('div');
+    title.textContent = cfg.label + ' — ' + cfg.unit;
+    this.rw6Legend.appendChild(title);
+
+    const gradient = document.createElement('div');
+
+    gradient.style.cssText =
+      'height:8px;margin:6px 0;border-radius:4px;' +
+      'background:linear-gradient(to right,' +
+      '#2354de,#28d8ee,#26d65a,#e7e52c,#ff8a24,#ed3030)';
+
+    this.rw6Legend.appendChild(gradient);
+
+    const values = document.createElement('div');
+
+    values.dir = 'ltr';
+    values.style.cssText =
+      'display:flex;justify-content:space-between;font-size:10px';
+
+    for (let i = 0; i <= 4; i++) {
+      const item = document.createElement('span');
+
+      item.textContent = String(
+        Math.round(cfg.min + (cfg.max - cfg.min) * i / 4)
+      );
+
+      values.appendChild(item);
+    }
+
+    this.rw6Legend.appendChild(values);
+  }
+
+  private rw6InstallControls(panel: HTMLDivElement): void {
+    const controls = document.createElement('div');
+
+    controls.style.cssText =
+      'display:grid;grid-template-columns:repeat(3,1fr);' +
+      'gap:4px;margin:8px 0';
+
+    const options: Array<[string, string]> = [
+      ['wind', 'باد متحرک'],
+      ['wind_speed_10m', 'سرعت باد'],
+      ['temperature_2m', 'دما'],
+      ['relative_humidity_2m', 'رطوبت'],
+      ['cloud_cover', 'ابرناکی'],
+      ['pressure_msl', 'فشار'],
+      ['off', 'خاموش']
+    ];
+
+    for (const [mode, label] of options) {
+      const button = document.createElement('button');
+
+      button.textContent = label;
+      button.dataset.weatherMode = mode;
+
+      button.style.cssText =
+        'padding:7px 3px;border-radius:5px;' +
+        'background:#0b3026;color:#e0f5ee;' +
+        'border:1px solid #23664f;cursor:pointer;font-size:11px';
+
+      button.onclick = () => {
+        this.rw6Mode = mode;
+
+        for (const b of controls.querySelectorAll('button')) {
+          b.style.background =
+            b.dataset.weatherMode === mode
+              ? '#187d57'
+              : '#0b3026';
+        }
+
+        this.rw6UpdateLegend();
+        this.rw71ChangeMode();
+      };
+
+      if (mode === this.rw6Mode) {
+        button.style.background = '#187d57';
+      }
+
+      controls.appendChild(button);
+    }
+
+    panel.insertBefore(controls, panel.children[1] ?? null);
+
+    const legend = document.createElement('div');
+
+    legend.style.cssText =
+      'padding:7px;background:#08241c;' +
+      'border:1px solid #17674f;border-radius:5px';
+
+    controls.after(legend);
+    this.rw6Legend = legend;
+
+    const status = document.createElement('div');
+
+    status.style.cssText =
+      'font-size:10px;color:#91b6ab;padding:5px 0';
+
+    legend.after(status);
+    this.rw6Status = status;
+
+    this.rw6UpdateLegend();
+  }
+
+  private rw6Clear(): void {
+    if (this.rw6Raf) {
+      cancelAnimationFrame(this.rw6Raf);
+      this.rw6Raf = 0;
+    }
+
+    const canvas = this.rw6Canvas;
+    const ctx = canvas?.getContext('2d');
+
+    if (canvas && ctx) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    this.rw6Particles = [];
+  }
+
+  private rw6StartMove = (): void => {
+    this.rw6Moving = true;
+    this.rw711HideTooltip();
+
+    if (this.rw711Stats) {
+      this.rw711Stats.style.display = 'none';
+    }
+
+    this.rw6Grid = [];
+    this.rw6Abort?.abort();
+    this.rw6Clear();
+  };
+
+  private rw6EndMove = (): void => {
+    this.rw6Moving = false;
+    this.rw6Schedule();
+  };
+
+  private rw6Start(): void {
+    if (!this.maplibreMap || !this.rwPanel) return;
+
+    if (!this.rw6Canvas) {
+      const wrapper = this.container.querySelector(
+        '.deckgl-map-wrapper'
+      );
+
+      if (!wrapper) return;
+
+      const canvas = document.createElement('canvas');
+
+      canvas.style.cssText =
+        'position:absolute;inset:0;width:100%;height:100%;' +
+        'pointer-events:none;z-index:5';
+
+      wrapper.appendChild(canvas);
+      this.rw6Canvas = canvas;
+      this.rw71ApplyOpacity();
+    }
+
+    this.maplibreMap.off('movestart', this.rw6StartMove);
+    this.maplibreMap.off('moveend', this.rw6EndMove);
+    this.maplibreMap.off('resize', this.rw6EndMove);
+
+    this.maplibreMap.on('movestart', this.rw6StartMove);
+    this.maplibreMap.on('moveend', this.rw6EndMove);
+    this.maplibreMap.on('resize', this.rw6EndMove);
+
+    if (!this.rw6Refresh) {
+      this.rw6Refresh = setInterval(
+        () => this.rw6Schedule(), 15 * 60 * 1000
+      );
+    }
+
+    this.rw6Schedule();
+  }
+
+  private rw6Schedule(): void {
+    if (this.rw6Timer) clearTimeout(this.rw6Timer);
+
+    this.rw6Abort?.abort();
+    this.rw6Clear();
+
+    if (
+      this.rw6Mode === 'off' ||
+      !this.radarActive ||
+      this.rw6Moving
+    ) {
+      if (this.rw6Status) {
+        this.rw6Status.textContent = 'لایه جوی غیرفعال یا در حال جابه‌جایی';
+      }
+      return;
+    }
+
+    this.rw6Grid = [];
+
+    this.rw6Timer = setTimeout(
+      () => void this.rw6Load(), 1200
+    );
+  }
+
+  private async rw6Load(): Promise<void> {
+    const map = this.maplibreMap;
+    const canvas = this.rw6Canvas;
+
+    if (!map || !canvas || !this.radarActive) return;
+    if (this.rw6Mode === 'off' || this.rw6Moving) return;
+
+    const width = map.getCanvas().clientWidth;
+    const height = map.getCanvas().clientHeight;
+
+    if (!width || !height) return;
+
+    canvas.width = width;
+    canvas.height = height;
+
+    const latitudes: string[] = [];
+    const longitudes: string[] = [];
+    const positions: Array<{lat: number; lng: number}> = [];
+
+    for (let y = 0; y < this.rw6Rows; y++) {
+      for (let x = 0; x < this.rw6Cols; x++) {
+        const point = map.unproject([
+          width * x / (this.rw6Cols - 1),
+          height * y / (this.rw6Rows - 1)
+        ]);
+
+        const lat = Math.max(-85, Math.min(85, point.lat));
+
+        const lng =
+          ((point.lng + 180) % 360 + 360) % 360 - 180;
+
+        positions.push({lat, lng: point.lng});
+
+        latitudes.push(lat.toFixed(3));
+        longitudes.push(lng.toFixed(3));
+      }
+    }
+
+    const controller = new AbortController();
+
+    this.rw6Abort?.abort();
+    this.rw6Abort = controller;
+
+    if (this.rw6Status) {
+      this.rw6Status.textContent = 'در حال دریافت داده‌های جوی...';
+    }
+
+    const params = new URLSearchParams({
+      latitude: latitudes.join(','),
+      longitude: longitudes.join(','),
+      current: [
+        'temperature_2m',
+        'wind_speed_10m',
+        'wind_direction_10m',
+        'relative_humidity_2m',
+        'cloud_cover',
+        'pressure_msl'
+      ].join(','),
+      timezone: 'GMT'
+    });
+
+    const timeout = setTimeout(
+      () => controller.abort(), 20000
+    );
+
+    try {
+      const response = await fetch(
+        'https://api.open-meteo.com/v1/forecast?' + params,
+        {signal: controller.signal}
+      );
+
+      if (!response.ok) {
+        throw new Error('HTTP ' + response.status);
+      }
+
+      const data = await response.json();
+
+      if (
+        controller !== this.rw6Abort ||
+        controller.signal.aborted ||
+        this.rw6Moving ||
+        !this.radarActive ||
+        this.rw6Mode === 'off'
+      ) return;
+
+      if (
+        !Array.isArray(data) ||
+        data.length !== positions.length
+      ) {
+        throw new Error('Incomplete weather grid');
+      }
+
+      const fields = [
+        'temperature_2m',
+        'wind_speed_10m',
+        'wind_direction_10m',
+        'relative_humidity_2m',
+        'cloud_cover',
+        'pressure_msl'
+      ];
+
+      this.rw6Grid = data.map((item, index) => {
+        const c = item.current;
+
+        if (
+          !c ||
+          fields.some(key => !Number.isFinite(c[key]))
+        ) {
+          throw new Error('Missing grid value');
+        }
+
+        const pos = positions[index];
+
+        if (!pos) {
+          throw new Error('Missing weather grid position');
+        }
+        const angle = c.wind_direction_10m * Math.PI / 180;
+
+        const east = -Math.sin(angle);
+        const north = -Math.cos(angle);
+
+        const a = map.project([pos.lng, pos.lat]);
+
+        const b = map.project([
+          pos.lng + east * 0.02 /
+            Math.max(0.1, Math.cos(pos.lat * Math.PI / 180)),
+          pos.lat + north * 0.02
+        ]);
+
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const length = Math.hypot(dx, dy) || 1;
+
+        return {
+          ...c,
+          vx: dx / length * c.wind_speed_10m,
+          vy: dy / length * c.wind_speed_10m
+        };
+      });
+
+      if (this.rw6Status) {
+        this.rw6Status.textContent =
+          'Open-Meteo | مدل جوی | ' +
+          this.rw71FormatTime(
+            data[0]?.current?.time
+          ) + ' به وقت تهران';
+      }
+
+      this.rw711Scale();
+
+      if (this.rw6Mode === 'wind') {
+        this.rw6Animate();
+      } else {
+        this.rw6DrawScalar();
+      }
+
+    } catch {
+      if (
+        controller === this.rw6Abort &&
+        this.rw6Status &&
+        !this.rw6Moving
+      ) {
+        this.rw6Status.textContent =
+          'داده جوی در دسترس نیست؛ دوباره تلاش کنید.';
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private rw6Sample(
+    key: string, x: number, y: number
+  ): number {
+    const canvas = this.rw6Canvas;
+
+    if (!canvas || !this.rw6Grid.length) return 0;
+
+    const gx = Math.max(0, Math.min(
+      this.rw6Cols - 1,
+      x / canvas.width * (this.rw6Cols - 1)
+    ));
+
+    const gy = Math.max(0, Math.min(
+      this.rw6Rows - 1,
+      y / canvas.height * (this.rw6Rows - 1)
+    ));
+
+    const x0 = Math.floor(gx);
+    const y0 = Math.floor(gy);
+
+    const x1 = Math.min(this.rw6Cols - 1, x0 + 1);
+    const y1 = Math.min(this.rw6Rows - 1, y0 + 1);
+
+    const a = gx - x0;
+    const b = gy - y0;
+
+    const at = (col: number, row: number) =>
+      this.rw6Grid[row * this.rw6Cols + col]?.[key] ?? 0;
+
+    return (
+      at(x0, y0) * (1-a) * (1-b) +
+      at(x1, y0) * a * (1-b) +
+      at(x0, y1) * (1-a) * b +
+      at(x1, y1) * a * b
+    );
+  }
+
+  private rw6DrawScalar(): void {
+    const canvas = this.rw6Canvas;
+    const ctx = canvas?.getContext('2d');
+    const cfg = this.rw6Settings[this.rw6Mode];
+
+    if (!canvas || !ctx || !cfg) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    ctx.globalAlpha =
+      this.rw6Mode === 'wind_speed_10m'
+        ? 0.85 : 0.60;
+
+    const step = 5;
+
+    for (let y = 0; y < canvas.height; y += step) {
+      for (let x = 0; x < canvas.width; x += step) {
+        const value = this.rw6Sample(this.rw6Mode, x, y);
+
+        ctx.fillStyle = this.rw6Color(
+          (value - cfg.min) / (cfg.max - cfg.min)
+        );
+
+        ctx.fillRect(x, y, step, step);
+      }
+    }
+
+    ctx.globalAlpha = 1;
+  }
+
+  private rw6Animate(): void {
+    const canvas = this.rw6Canvas;
+    const ctx = canvas?.getContext('2d');
+
+    if (!canvas || !ctx) return;
+
+    this.rw6Clear();
+
+    this.rw6Particles = Array.from(
+      {length: this.rw71ParticleCount},
+      () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        age: Math.random() * 90
+      })
+    );
+
+    let last = 0;
+
+    const animate = (now: number) => {
+      if (
+        !this.rw6Canvas ||
+        !this.radarActive ||
+        this.rw6Mode !== 'wind' ||
+        this.rw6Moving
+      ) {
+        this.rw6Raf = 0;
+        return;
+      }
+
+      this.rw6Raf = requestAnimationFrame(animate);
+
+      if (now - last < 33) return;
+
+      last = now;
+
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.fillStyle = 'rgba(0,0,0,0.94)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.lineWidth = 1.35;
+      ctx.lineCap = 'round';
+
+      for (const p of this.rw6Particles) {
+        const u = this.rw6Sample('vx', p.x, p.y);
+        const v = this.rw6Sample('vy', p.x, p.y);
+
+        const speed = Math.hypot(u, v);
+
+        const oldX = p.x;
+        const oldY = p.y;
+
+        const factor = Math.min(
+          0.20, 3 / Math.max(speed, 1)
+        );
+
+        p.x += u * factor * this.rw71Speed;
+        p.y += v * factor * this.rw71Speed;
+        p.age++;
+
+        if (
+          p.age > 100 ||
+          p.x < 0 ||
+          p.y < 0 ||
+          p.x > canvas.width ||
+          p.y > canvas.height
+        ) {
+          p.x = Math.random() * canvas.width;
+          p.y = Math.random() * canvas.height;
+          p.age = 0;
+          continue;
+        }
+
+        if (speed < 0.2) continue;
+
+        ctx.strokeStyle = this.rw6Color(
+          speed / this.rw711WindMax
+        );
+        ctx.shadowBlur = 2;
+        ctx.shadowColor = '#b5ffea';
+        ctx.beginPath();
+        ctx.moveTo(oldX, oldY);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+      }
+    };
+
+    this.rw6Raf = requestAnimationFrame(animate);
+  }
+
+  private rw6Stop(): void {
+    this.rw711StopTooltip();
+    this.rw6Abort?.abort();
+    this.rw6Abort = null;
+
+    if (this.rw6Timer) {
+      clearTimeout(this.rw6Timer);
+      this.rw6Timer = null;
+    }
+
+    if (this.rw6Refresh) {
+      clearInterval(this.rw6Refresh);
+      this.rw6Refresh = null;
+    }
+
+    this.maplibreMap?.off('movestart', this.rw6StartMove);
+    this.maplibreMap?.off('moveend', this.rw6EndMove);
+    this.maplibreMap?.off('resize', this.rw6EndMove);
+
+    this.rw6Clear();
+
+    this.rw6Canvas?.remove();
+
+    this.rw6Canvas = null;
+    this.rw6Legend = null;
+    this.rw6Status = null;
+    this.rw6Grid = [];
+    this.rw6Moving = false;
+  }
+
+
+  private rwLocation: {lat: number; lng: number} | null = null;
+  private rwMarker: maplibregl.Marker | null = null;
+  private rwPlaceName = '';
+
+  private rwCities: Array<[string, number, number]> = [
+    ['تهران، ایران', 35.6892, 51.3890],
+    ['مشهد، ایران', 36.2605, 59.6168],
+    ['اصفهان، ایران', 32.6546, 51.6680],
+    ['شیراز، ایران', 29.5918, 52.5837],
+    ['تبریز، ایران', 38.0800, 46.2919],
+    ['کرج، ایران', 35.8400, 50.9391],
+    ['اهواز، ایران', 31.3183, 48.6706],
+    ['قم، ایران', 34.6416, 50.8746],
+    ['کرمان، ایران', 30.2839, 57.0834],
+    ['کرمانشاه، ایران', 34.3142, 47.0650],
+    ['رشت، ایران', 37.2808, 49.5832],
+    ['ساری، ایران', 36.5633, 53.0601],
+    ['زاهدان، ایران', 29.4963, 60.8629],
+    ['بندرعباس، ایران', 27.1832, 56.2666],
+    ['یزد، ایران', 31.8974, 54.3569],
+    ['همدان، ایران', 34.7990, 48.5150],
+    ['اراک، ایران', 34.0917, 49.6892],
+    ['اردبیل، ایران', 38.2498, 48.2933],
+    ['ارومیه، ایران', 37.5527, 45.0761],
+    ['سنندج، ایران', 35.3219, 46.9862],
+    ['ایلام، ایران', 33.6374, 46.4227],
+    ['بوشهر، ایران', 28.9234, 50.8203],
+    ['قزوین، ایران', 36.2688, 50.0041],
+    ['زنجان، ایران', 36.6736, 48.4787],
+    ['سمنان، ایران', 35.5769, 53.3953],
+    ['گرگان، ایران', 36.8456, 54.4393],
+    ['بجنورد، ایران', 37.4747, 57.3290],
+    ['بیرجند، ایران', 32.8649, 59.2262],
+    ['یاسوج، ایران', 30.6682, 51.5880],
+    ['شهرکرد، ایران', 32.3256, 50.8644],
+    ['خرم‌آباد، ایران', 33.4878, 48.3558],
+    ['بغداد، عراق', 33.3152, 44.3661],
+    ['نجف، عراق', 32.0000, 44.3354],
+    ['بصره، عراق', 30.5085, 47.7804],
+    ['استانبول، ترکیه', 41.0082, 28.9784],
+    ['آنکارا، ترکیه', 39.9334, 32.8597],
+    ['باکو، آذربایجان', 40.4093, 49.8671],
+    ['کابل، افغانستان', 34.5553, 69.2075],
+    ['دبی، امارات', 25.2048, 55.2708],
+    ['دوحه، قطر', 25.2854, 51.5310],
+    ['ریاض، عربستان', 24.7136, 46.6753],
+    ['مسقط، عمان', 23.5880, 58.3829]
+  ];
+
+  private rwMapClick = (event: {
+    lngLat: {lat: number; lng: number}
+  }): void => {
+    if (!this.radarActive) return;
+
+    this.rwSetLocation(
+      event.lngLat.lat,
+      event.lngLat.lng
+    );
+  };
+
+  private rwNearestPlace(lat: number, lng: number): string {
+    let best = '';
+    let distance = Infinity;
+
+    for (const [name, a, b] of this.rwCities) {
+      const rad = Math.PI / 180;
+      const h =
+        Math.sin((a - lat) * rad / 2) ** 2 +
+        Math.cos(lat * rad) *
+        Math.cos(a * rad) *
+        Math.sin((b - lng) * rad / 2) ** 2;
+
+      const km = 12742 * Math.asin(
+        Math.min(1, Math.sqrt(h))
+      );
+
+      if (km < distance) {
+        distance = km;
+        best = name;
+      }
+    }
+
+    return distance <= 100
+      ? `نزدیک ${best} (${Math.round(distance)} کیلومتر)`
+      : 'نقطه انتخاب‌شده روی نقشه';
+  }
+
+  private rwSetLocation(
+    lat: number,
+    lng: number,
+    name?: string
+  ): void {
+    this.rwLocation = {lat, lng};
+
+    this.rwPlaceName =
+      name || this.rwNearestPlace(lat, lng);
+
+    this.rwMarker?.remove();
+
+    if (this.maplibreMap) {
+      this.rwMarker = new maplibregl.Marker({
+        color: '#28d99b'
+      })
+      .setLngLat([lng, lat])
+      .addTo(this.maplibreMap);
+    }
+
+    void this.rwFetchForecast();
+  }
+
+
+  private rwPanel: HTMLDivElement | null = null;
+  private rwContent: HTMLDivElement | null = null;
+  private rwSlider: HTMLInputElement | null = null;
+  private rwTime: HTMLDivElement | null = null;
+
+  private rwFrames: Array<{
+    time: number;
+    path: string;
+  }> = [];
+
+  private rwHost = '';
+  private rwIndex = 0;
+  private rwPlayback: ReturnType<typeof setInterval> | null = null;
+  private rwRefresh: ReturnType<typeof setInterval> | null = null;
+  private rwRequest: AbortController | null = null;
+
+  private rwNumber(value: unknown): string {
+    return typeof value === 'number' && Number.isFinite(value)
+      ? value.toFixed(1)
+      : '—';
+  }
+
+  private rwStopPlayback(): void {
+    if (this.rwPlayback) {
+      clearInterval(this.rwPlayback);
+      this.rwPlayback = null;
+    }
+  }
+
+  private rwSelectFrame(index: number): void {
+    const frame = this.rwFrames[index];
+
+    if (!frame || !this.radarActive) return;
+
+    this.rwIndex = index;
+
+    this.radarTileUrl =
+      `${this.rwHost}${frame.path}/256/{z}/{x}/{y}/2/1_1.png`;
+
+    if (this.rwSlider) {
+      this.rwSlider.value = String(index);
+    }
+
+    if (this.rwTime) {
+      this.rwTime.textContent =
+        'زمان تصویر رادار: ' +
+        new Date(frame.time * 1000)
+          .toLocaleString('fa-IR');
+    }
+
+    this.applyRadarLayer();
+  }
+
+  private rwCreatePanel(): void {
+    if (this.rwPanel) return;
+
+    const wrapper = this.container.querySelector(
+      '.deckgl-map-wrapper'
+    );
+
+    if (!wrapper) return;
+
+    const panel = document.createElement('div');
+
+    panel.dir = 'rtl';
+
+    panel.style.cssText = [
+      'position:absolute',
+      'top:12px',
+      'right:52px',
+      'width:min(310px,75%)',
+      'max-height:85%',
+      'overflow:auto',
+      'z-index:20',
+      'background:rgba(3,22,19,.96)',
+      'border:1px solid #17674f',
+      'border-radius:9px',
+      'color:#e0f5ee',
+      'padding:12px',
+      'font-size:12px',
+      'box-shadow:0 8px 30px #0007'
+    ].join(';');
+
+    const title = document.createElement('div');
+
+    title.textContent = '🌦 هواشناسی رصدیار';
+    title.style.cssText =
+      'font-weight:bold;color:#57e5b2;margin-bottom:10px';
+
+    panel.appendChild(title);
+
+    const refresh = document.createElement('button');
+
+    refresh.textContent = '📍 هواشناسی مرکز نقشه';
+    refresh.style.cssText =
+      'width:100%;background:#104735;color:white;' +
+      'border:1px solid #278966;padding:8px;' +
+      'border-radius:5px;cursor:pointer';
+
+    refresh.onclick = () => {
+      if (!this.maplibreMap) return;
+      const c = this.maplibreMap.getCenter();
+      this.rwSetLocation(c.lat, c.lng);
+    };
+
+
+    panel.appendChild(refresh);
+
+    const search = document.createElement('input');
+    search.placeholder = 'جست‌وجوی شهر...';
+    search.style.cssText =
+      'box-sizing:border-box;width:100%;margin-top:8px;' +
+      'padding:9px;background:#08241c;color:white;' +
+      'border:1px solid #278966;border-radius:5px';
+
+    panel.appendChild(search);
+
+    const results = document.createElement('div');
+    results.style.cssText =
+      'max-height:130px;overflow:auto';
+
+    panel.appendChild(results);
+
+
+    // RASADYAR_WEATHER_V5
+
+    let searchTimer: ReturnType<typeof setTimeout>;
+    let searchRequest: AbortController | null = null;
+
+    search.placeholder = 'جست‌وجوی شهر در سراسر جهان...';
+
+    const aliases: Record<string, string> = {
+      'برلین': 'Berlin',
+      'لندن': 'London',
+      'پاریس': 'Paris',
+      'مسکو': 'Moscow',
+      'نیویورک': 'New York',
+      'واشنگتن': 'Washington',
+      'رم': 'Rome',
+      'مادرید': 'Madrid',
+      'پکن': 'Beijing',
+      'توکیو': 'Tokyo',
+      'سئول': 'Seoul',
+      'دهلی': 'Delhi',
+      'بغداد': 'Baghdad',
+      'دوحه': 'Doha',
+      'استانبول': 'Istanbul',
+      'آنکارا': 'Ankara',
+      'تهران': 'Tehran',
+      'مشهد': 'Mashhad',
+      'اصفهان': 'Isfahan',
+      'شیراز': 'Shiraz',
+      'تبریز': 'Tabriz',
+      'دبی': 'Dubai',
+      'کابل': 'Kabul',
+      'ریاض': 'Riyadh',
+      'وین': 'Vienna',
+      'آمستردام': 'Amsterdam',
+      'بروکسل': 'Brussels',
+      'ژنو': 'Geneva',
+      'پراگ': 'Prague',
+      'ورشو': 'Warsaw'
+    };
+
+    const showResult = (
+      name: string,
+      lat: number,
+      lng: number
+    ) => {
+      const item = document.createElement('button');
+
+      item.textContent = name;
+
+      item.style.cssText =
+        'display:block;width:100%;padding:9px;' +
+        'text-align:right;background:#103b30;' +
+        'color:white;border:1px solid #17674f;' +
+        'cursor:pointer';
+
+      item.onclick = () => {
+        searchRequest?.abort();
+        clearTimeout(searchTimer);
+        search.value = name;
+        results.replaceChildren();
+
+        this.rwSetLocation(lat, lng, name);
+
+        this.maplibreMap?.flyTo({
+          center: [lng, lat],
+          zoom: 7
+        });
+      };
+
+      results.appendChild(item);
+    };
+
+    search.oninput = () => {
+      clearTimeout(searchTimer);
+      searchRequest?.abort();
+      results.replaceChildren();
+
+      const q = search.value.trim();
+
+      if (q.length < 2) return;
+
+      searchTimer = setTimeout(async () => {
+        if (!search.isConnected) return;
+
+        const controller = new AbortController();
+        searchRequest = controller;
+
+        results.textContent = 'در حال جست‌وجوی جهانی...';
+
+        const timeout = setTimeout(
+          () => controller.abort(), 12000
+        );
+
+        try {
+          const params = new URLSearchParams({
+            name: aliases[q] || q,
+            count: '10',
+            language: 'fa',
+            format: 'json'
+          });
+
+          const response = await fetch(
+            'https://geocoding-api.open-meteo.com/v1/search?' +
+            params,
+            { signal: controller.signal }
+          );
+
+          if (!response.ok) throw new Error('Search failed');
+
+          const data = await response.json();
+
+          if (
+            searchRequest !== controller ||
+            !search.isConnected
+          ) return;
+
+          results.replaceChildren();
+
+          for (const city of data.results ?? []) {
+            if (
+              !Number.isFinite(city.latitude) ||
+              !Number.isFinite(city.longitude)
+            ) continue;
+
+            const name = [
+              city.name,
+              city.admin1,
+              city.country
+            ].filter(Boolean);
+
+            showResult(
+              [...new Set<string>(name)].join('، '),
+              city.latitude,
+              city.longitude
+            );
+          }
+
+          if (!results.childElementCount) {
+            results.textContent =
+              'مکانی پیدا نشد؛ نام انگلیسی را امتحان کنید.';
+          }
+
+        } catch {
+          if (
+            searchRequest !== controller ||
+            !search.isConnected
+          ) return;
+
+          results.replaceChildren();
+
+          for (const [name, lat, lng] of this.rwCities
+            .filter(c => c[0].includes(q))) {
+            showResult(name, lat, lng);
+          }
+
+          if (!results.childElementCount) {
+            results.textContent =
+              'جست‌وجوی جهانی در دسترس نیست.';
+          }
+
+        } finally {
+          clearTimeout(timeout);
+        }
+      }, 500);
+    };
+
+    const hint = document.createElement('div');
+    hint.textContent =
+      'برای هواشناسی هر منطقه روی نقشه کلیک کنید.';
+    hint.style.cssText =
+      'color:#57e5b2;font-size:11px;padding:8px 0';
+
+    panel.appendChild(hint);
+
+    const content = document.createElement('div');
+    content.style.cssText = 'padding:10px 0';
+
+    content.textContent =
+      'برای دریافت اطلاعات، دکمه بالا را انتخاب کنید.';
+
+    panel.appendChild(content);
+    this.rwContent = content;
+
+    const radarTitle = document.createElement('div');
+
+    radarTitle.textContent = 'رادار بارش — تصاویر گذشته';
+    radarTitle.style.cssText =
+      'border-top:1px solid #17674f;padding-top:9px';
+
+    panel.appendChild(radarTitle);
+
+    const slider = document.createElement('input');
+
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = '0';
+    slider.value = '0';
+    slider.disabled = true;
+    slider.style.cssText =
+      'width:100%;accent-color:#28d99b';
+
+    slider.oninput = () => {
+      this.rwStopPlayback();
+      this.rwSelectFrame(Number(slider.value));
+    };
+
+    panel.appendChild(slider);
+    this.rwSlider = slider;
+
+    const time = document.createElement('div');
+
+    time.style.cssText =
+      'font-size:11px;color:#8bb9aa;padding:5px 0';
+
+    time.textContent = 'در انتظار تصاویر رادار';
+
+    panel.appendChild(time);
+    this.rwTime = time;
+
+    const play = document.createElement('button');
+
+    play.textContent = '▶ پخش / توقف';
+
+    play.style.cssText =
+      'width:100%;padding:7px;background:#104735;' +
+      'color:white;border:1px solid #278966;' +
+      'border-radius:5px;cursor:pointer';
+
+    play.onclick = () => {
+      if (this.rwPlayback) {
+        this.rwStopPlayback();
+        return;
+      }
+
+      if (this.rwFrames.length < 2) return;
+
+      this.rwPlayback = setInterval(() => {
+        if (!this.radarActive) {
+          this.rwStopPlayback();
+          return;
+        }
+
+        this.rwSelectFrame(
+          (this.rwIndex + 1) % this.rwFrames.length
+        );
+      }, 2000);
+    };
+
+    panel.appendChild(play);
+
+    const source = document.createElement('div');
+
+    source.textContent = 'Open-Meteo | RainViewer';
+
+    source.style.cssText =
+      'font-size:10px;color:#91b6ab;margin-top:8px';
+
+    panel.appendChild(source);
+
+    panel.addEventListener(
+      'pointerdown', e => e.stopPropagation()
+    );
+
+    panel.addEventListener(
+      'wheel', e => e.stopPropagation()
+    );
+
+    wrapper.appendChild(panel);
+
+    this.rwPanel = panel;
+
+    this.rw6InstallControls(panel);
+    this.rw71Controls(panel);
+    this.rw711Style(panel);
+
+    void this.initPromise.then(() => {
+      if (this.radarActive && this.rwPanel === panel) {
+        this.rw6Start();
+      }
+    }).catch(() => {});
+
+
+    void this.initPromise.then(() => {
+      if (!this.rwPanel || !this.radarActive) return;
+
+      this.maplibreMap?.off('click', this.rwMapClick);
+      this.maplibreMap?.on('click', this.rwMapClick);
+    }).catch(() => {});
+  }
+
+  private async rwFetchForecast(): Promise<void> {
+    if (!this.maplibreMap || !this.rwContent) return;
+
+    const content = this.rwContent;
+    const center = this.rwLocation
+      ?? this.maplibreMap.getCenter();
+
+    this.rwRequest?.abort();
+
+    const controller = new AbortController();
+    this.rwRequest = controller;
+
+    content.textContent = 'در حال دریافت اطلاعات هواشناسی...';
+
+    const params = new URLSearchParams({
+      latitude: center.lat.toFixed(3),
+      longitude: center.lng.toFixed(3),
+
+      current: [
+        'temperature_2m',
+        'apparent_temperature',
+        'relative_humidity_2m',
+        'precipitation',
+        'cloud_cover',
+        'pressure_msl',
+        'wind_speed_10m',
+        'wind_direction_10m'
+      ].join(','),
+
+      daily: [
+        'temperature_2m_max',
+        'temperature_2m_min',
+        'precipitation_probability_max',
+        'precipitation_sum',
+        'wind_speed_10m_max'
+      ].join(','),
+
+      timezone: 'auto',
+      forecast_days: '14'
+    });
+
+    const timeout = setTimeout(
+      () => controller.abort(),
+      15000
+    );
+
+    try {
+      const response = await fetch(
+        'https://api.open-meteo.com/v1/forecast?' + params,
+        { signal: controller.signal }
+      );
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      const data = await response.json();
+
+      if (
+        controller !== this.rwRequest ||
+        !this.radarActive
+      ) return;
+
+      if (!data.current || !data.daily) {
+        throw new Error('Invalid forecast data');
+      }
+
+      const c = data.current;
+      const d = data.daily;
+
+      content.replaceChildren();
+
+      const add = (text: string, color = '#e0f5ee') => {
+        const row = document.createElement('div');
+
+        row.textContent = text;
+        row.style.cssText =
+          `padding:4px 0;color:${color}`;
+
+        content.appendChild(row);
+      };
+
+      add(
+        '📍 ' + (
+          this.rwPlaceName ||
+          this.rwNearestPlace(center.lat, center.lng)
+        ),
+        '#57e5b2'
+      );
+
+      add(
+        `${Math.abs(center.lat).toFixed(3)}° ` +
+        (center.lat >= 0 ? 'شمالی' : 'جنوبی') +
+        ' | ' +
+        `${Math.abs(center.lng).toFixed(3)}° ` +
+        (center.lng >= 0 ? 'شرقی' : 'غربی'),
+        '#8bb9aa'
+      );
+
+      add(`🌡 دما: ${this.rwNumber(c.temperature_2m)} °C`);
+      add(`دمای احساسی: ${this.rwNumber(c.apparent_temperature)} °C`);
+      add(`💧 رطوبت: ${this.rwNumber(c.relative_humidity_2m)} %`);
+      add(`🌧 بارش: ${this.rwNumber(c.precipitation)} mm`);
+      add(`☁ ابرناکی: ${this.rwNumber(c.cloud_cover)} %`);
+      add(`💨 سرعت باد: ${this.rwNumber(c.wind_speed_10m)} km/h`);
+      add(`جهت باد: ${this.rwNumber(c.wind_direction_10m)}°`);
+      add(`فشار هوا: ${this.rwNumber(c.pressure_msl)} hPa`);
+
+      add(
+        'زمان داده: ' + String(c.time ?? 'نامشخص'),
+        '#8bb9aa'
+      );
+
+      add('پیش‌بینی ۱۴ روزه', '#57e5b2');
+
+      for (let i = 0; i < (d.time?.length ?? 0); i++) {
+        const row = document.createElement('div');
+
+        row.style.cssText =
+          'padding:6px 0;border-bottom:1px solid #14372d';
+
+        row.textContent =
+          `${d.time[i]} | ` +
+          `${this.rwNumber(d.temperature_2m_min?.[i])}° / ` +
+          `${this.rwNumber(d.temperature_2m_max?.[i])}° | ` +
+          `بارش ${this.rwNumber(d.precipitation_probability_max?.[i])}%`;
+
+        content.appendChild(row);
+      }
+
+    } catch {
+      if (
+        controller === this.rwRequest &&
+        this.radarActive
+      ) {
+        content.textContent =
+          'دریافت هواشناسی ناموفق بود؛ دوباره تلاش کنید.';
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private rwRemovePanel(): void {
+    this.rw6Stop();
+
+    this.maplibreMap?.off('click', this.rwMapClick);
+    this.rwMarker?.remove();
+    this.rwMarker = null;
+    this.rwLocation = null;
+    this.rwPlaceName = '';
+
+    this.rwStopPlayback();
+    this.rwRequest?.abort();
+    this.rwRequest = null;
+
+    if (this.rwRefresh) {
+      clearInterval(this.rwRefresh);
+      this.rwRefresh = null;
+    }
+
+    this.rwPanel?.remove();
+
+    this.rwPanel = null;
+    this.rwContent = null;
+    this.rwSlider = null;
+    this.rwTime = null;
+  }
+
   private startWeatherRadar(): void {
+    this.rwCreatePanel();
+    if (!this.rwRefresh) {
+      this.rwRefresh = setInterval(() => {
+        void this.rwFetchForecast();
+      }, 10 * 60 * 1000);
+    }
+
     this.radarActive = true;
     this.fetchAndApplyRadar();
     if (!this.radarRefreshIntervalId) {
@@ -1824,6 +3815,7 @@ export class DeckGLMap {
   }
 
   private stopWeatherRadar(): void {
+    this.rwRemovePanel();
     this.radarActive = false;
     if (this.radarRefreshIntervalId) {
       clearInterval(this.radarRefreshIntervalId);
@@ -1832,17 +3824,51 @@ export class DeckGLMap {
     this.removeRadarLayer();
   }
 
+
   private fetchAndApplyRadar(): void {
-    fetch('https://api.rainviewer.com/public/weather-maps.json')
-      .then(r => r.json())
-      .then((data: { host: string; radar: { past: Array<{ path: string }> } }) => {
-        const past = data.radar?.past;
-        const latest = past?.[past.length - 1];
-        if (!latest) return;
-        this.radarTileUrl = `${data.host}${latest.path}/256/{z}/{x}/{y}/6/1_1.png`;
-        this.applyRadarLayer();
+    fetch(
+      'https://api.rainviewer.com/public/weather-maps.json',
+      { signal: AbortSignal.timeout(15000) }
+    )
+      .then(response => {
+        if (!response.ok) throw new Error('Radar HTTP error');
+        return response.json();
       })
-      .catch((err) => console.warn('[DeckGLMap] weather radar fetch failed:', err?.message || err));
+      .then((data: {
+        host: string;
+        radar: {
+          past: Array<{ time: number; path: string }>;
+        };
+      }) => {
+        if (!this.radarActive) return;
+
+        this.rwHost = data.host;
+        this.rwFrames = data.radar?.past ?? [];
+
+        if (!this.rwFrames.length) {
+          if (this.rwTime) {
+            this.rwTime.textContent =
+              'تصاویر رادار در دسترس نیستند';
+          }
+          return;
+        }
+
+        if (this.rwSlider) {
+          this.rwSlider.disabled = false;
+          this.rwSlider.max =
+            String(this.rwFrames.length - 1);
+        }
+
+        if (!this.rwPlayback) {
+          this.rwSelectFrame(this.rwFrames.length - 1);
+        }
+      })
+      .catch(() => {
+        if (this.rwTime) {
+          this.rwTime.textContent =
+            'خطا در دریافت تصاویر جدید رادار';
+        }
+      });
   }
 
   private applyRadarLayer(): void {
@@ -3771,10 +5797,79 @@ export class DeckGLMap {
       data,
       filled: true,
       stroked: true,
-      getFillColor: () => COLORS.conflict,
-      getLineColor: () => getCurrentTheme() === 'light'
-        ? [255, 0, 0, 120] as [number, number, number, number]
-        : [255, 0, 0, 180] as [number, number, number, number],
+      getFillColor: (feature) => {
+        const id = String(feature?.properties?.id ?? '');
+
+        const configuredIntensity =
+          CONFLICT_ZONES.find((zone) => zone.id === id)?.intensity ?? 'low';
+
+        const dynamicIntensity =
+          this.conflictZoneDynamicIntensity.get(id);
+
+        const rank = {
+          low: 1,
+          medium: 2,
+          high: 3,
+        } as const;
+
+        const intensity =
+          dynamicIntensity &&
+          rank[dynamicIntensity] > rank[configuredIntensity]
+            ? dynamicIntensity
+            : configuredIntensity;
+
+        if (intensity === 'high') {
+          return [255, 45, 45, 100] as [number, number, number, number];
+        }
+
+        if (intensity === 'medium') {
+          return [255, 155, 0, 78] as [number, number, number, number];
+        }
+
+        return [255, 215, 0, 48] as [number, number, number, number];
+      },
+
+      getLineColor: (feature) => {
+        const id = String(feature?.properties?.id ?? '');
+
+        const configuredIntensity =
+          CONFLICT_ZONES.find((zone) => zone.id === id)?.intensity ?? 'low';
+
+        const dynamicIntensity =
+          this.conflictZoneDynamicIntensity.get(id);
+
+        const rank = {
+          low: 1,
+          medium: 2,
+          high: 3,
+        } as const;
+
+        const intensity =
+          dynamicIntensity &&
+          rank[dynamicIntensity] > rank[configuredIntensity]
+            ? dynamicIntensity
+            : configuredIntensity;
+
+        if (intensity === 'high') {
+          return [255, 30, 30, 220] as [number, number, number, number];
+        }
+
+        if (intensity === 'medium') {
+          return [255, 150, 0, 190] as [number, number, number, number];
+        }
+
+        return [255, 210, 0, 150] as [number, number, number, number];
+      },
+
+      updateTriggers: {
+        getFillColor: Array.from(this.conflictZoneDynamicIntensity.entries())
+          .map(([id, level]) => `${id}:${level}`)
+          .join('|'),
+        getLineColor: Array.from(this.conflictZoneDynamicIntensity.entries())
+          .map(([id, level]) => `${id}:${level}`)
+          .join('|'),
+      },
+
       getLineWidth: 2,
       lineWidthMinPixels: 1,
       pickable: true,
@@ -4441,25 +6536,79 @@ export class DeckGLMap {
     });
   }
 
-  private createLiveTankersLayer(): ScatterplotLayer {
-    return new ScatterplotLayer({
+  private createLiveTankersLayer(): IconLayer {
+    // Simple north-facing vessel silhouette. IconLayer rotates it using the
+    // AIS true heading, falling back to course-over-ground when unavailable.
+    const vesselIcon = {
+      url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`
+        <svg viewBox="0 0 64 64">
+          <path fill="black"
+            d="M32 2
+               C29 7 24 13 17 21
+               L20 48
+               C23 55 27 60 32 62
+               C37 60 41 55 44 48
+               L47 21
+               C40 13 35 7 32 2Z"/>
+          <path fill="white"
+            d="M32 13 L38 24 L36 39 L28 39 L26 24 Z"/>
+        </svg>
+      `)}`,
+      width: 64,
+      height: 64,
+      anchorX: 32,
+      anchorY: 32,
+      mask: true,
+    };
+
+    return new IconLayer({
       id: 'live-tankers-layer',
       data: this.liveTankers,
+
       getPosition: (d) => [d.lon, d.lat],
-      // Tanker-class AIS reports (ship type 80-89). Keep markers compact but
-      // visibly distinct from ports and density zones.
-      getRadius: 2500,
-      getFillColor: (d) => {
-        // Anchored / near-stationary = amber; underway = cyan; unknown = gray.
-        if (!Number.isFinite(d.speed)) return [127, 140, 141, 225] as [number, number, number, number];
-        if (d.speed < 0.5) return [255, 183, 3, 235] as [number, number, number, number];
-        return [0, 209, 255, 235] as [number, number, number, number];
+
+      getIcon: () => vesselIcon,
+
+      // Keep symbols readable without overwhelming the map.
+      sizeUnits: 'pixels',
+      getSize: 22,
+      sizeMinPixels: 14,
+      sizeMaxPixels: 30,
+
+      // SVG bow points north (0°), so AIS heading can be used directly.
+      // AIS 511 means "heading unavailable".
+      getAngle: (d) => {
+        const heading = Number(d.heading);
+        if (
+          Number.isFinite(heading) &&
+          heading >= 0 &&
+          heading < 360 &&
+          heading !== 511
+        ) {
+          return heading;
+        }
+
+        const course = Number(d.course);
+        if (Number.isFinite(course) && course >= 0 && course < 360) {
+          return course;
+        }
+
+        return 0;
       },
-      getLineColor: [235, 255, 252, 230],
-      stroked: true,
-      lineWidthMinPixels: 1,
-      radiusMinPixels: 4,
-      radiusMaxPixels: 9,
+
+      // Stationary = amber, moving = cyan, unknown speed = gray.
+      getColor: (d) => {
+        if (!Number.isFinite(d.speed)) {
+          return [127, 140, 141, 235] as [number, number, number, number];
+        }
+
+        if (d.speed < 0.5) {
+          return [255, 183, 3, 245] as [number, number, number, number];
+        }
+
+        return [0, 209, 255, 245] as [number, number, number, number];
+      },
+
       pickable: true,
     });
   }
@@ -4509,28 +6658,161 @@ export class DeckGLMap {
     const controller = new AbortController();
     this.liveTankersAbort = controller;
     try {
-      const { fetchLiveTankers } = await import('@/services/live-tankers');
-      // Thread the signal so the in-flight RPC actually cancels when a
-      // newer tick starts (or the layer toggles off). Without this, a
-      // slow older refresh can race-write stale data after a newer one
-      // already populated this.liveTankers.
-      const zones = await fetchLiveTankers(undefined, { signal: controller.signal });
-      // Drop the result if this controller was aborted mid-flight or if
-      // a newer load has already replaced us. Without this guard, an
-      // older fetch that completed despite signal.aborted (e.g. the
-      // service returned cached data without checking the signal) would
-      // overwrite the newer one's data.
-      if (controller.signal.aborted || this.liveTankersAbort !== controller) {
+      const {
+        fetchLiveTankers,
+        fetchLiveVesselsForBounds,
+      } = await import('@/services/live-tankers');
+
+      const bounds = this.maplibreMap?.getBounds();
+      const sw = bounds?.getSouthWest();
+      const ne = bounds?.getNorthEast();
+
+      const viewportBox = sw && ne ? {
+        swLat: sw.lat,
+        swLon: sw.lng,
+        neLat: ne.lat,
+        neLon: ne.lng,
+      } : null;
+
+      const width = viewportBox
+        ? viewportBox.neLon - viewportBox.swLon
+        : 0;
+      const height = viewportBox
+        ? viewportBox.neLat - viewportBox.swLat
+        : 0;
+
+      const validViewport = Boolean(
+        viewportBox &&
+        width > 0 &&
+        height > 0 &&
+        viewportBox.swLat >= -90 &&
+        viewportBox.neLat <= 90 &&
+        viewportBox.swLon >= -180 &&
+        viewportBox.neLon <= 180 &&
+        viewportBox.neLon > viewportBox.swLon
+      );
+
+      const tileSize = 8.5;
+      const columns = validViewport ? Math.ceil(width / tileSize) : 0;
+      const rows = validViewport ? Math.ceil(height / tileSize) : 0;
+      const tileCount = columns * rows;
+
+      let flat: typeof this.liveTankers = [];
+
+      if (validViewport && viewportBox && tileCount > 0 && tileCount <= 18) {
+        const boxes: Array<{
+          swLat: number;
+          swLon: number;
+          neLat: number;
+          neLon: number;
+        }> = [];
+
+        for (let row = 0; row < rows; row += 1) {
+          for (let col = 0; col < columns; col += 1) {
+            const south = viewportBox.swLat + row * tileSize;
+            const west = viewportBox.swLon + col * tileSize;
+
+            boxes.push({
+              swLat: south,
+              swLon: west,
+              neLat: Math.min(south + tileSize, viewportBox.neLat),
+              neLon: Math.min(west + tileSize, viewportBox.neLon),
+            });
+          }
+        }
+
+        const results = await Promise.allSettled(
+          boxes.map((box) =>
+            fetchLiveVesselsForBounds(box, {
+              signal: controller.signal,
+            })
+          )
+        );
+
+        if (
+          controller.signal.aborted ||
+          this.liveTankersAbort !== controller
+        ) {
+          return;
+        }
+
+        let successfulBatches = 0;
+        const unique = new Map<
+          string,
+          {
+            mmsi: string;
+            lat: number;
+            lon: number;
+            speed: number;
+            shipType: number;
+            name: string;
+            heading?: number;
+            course?: number;
+          }
+        >();
+
+        for (const result of results) {
+          if (result.status !== "fulfilled") continue;
+          successfulBatches += 1;
+
+          for (const t of result.value) {
+            if (
+              !t.mmsi ||
+              !Number.isFinite(t.lat) ||
+              !Number.isFinite(t.lon)
+            ) {
+              continue;
+            }
+
+            unique.set(t.mmsi, {
+              mmsi: t.mmsi,
+              lat: t.lat,
+              lon: t.lon,
+              speed: t.speed,
+              shipType: t.shipType,
+              name: t.name,
+              heading: t.heading,
+              course: t.course,
+            });
+          }
+        }
+
+        if (successfulBatches === 0 && this.liveTankers.length > 0) {
+          return;
+        }
+
+        flat = Array.from(unique.values());
+      } else {
+        const zones = await fetchLiveTankers(undefined, {
+          signal: controller.signal,
+        });
+
+        if (
+          controller.signal.aborted ||
+          this.liveTankersAbort !== controller
+        ) {
+          return;
+        }
+
+        flat = zones.flatMap((z) => z.tankers).map((t) => ({
+          mmsi: t.mmsi,
+          lat: t.lat,
+          lon: t.lon,
+          speed: t.speed,
+          shipType: t.shipType,
+          name: t.name,
+          heading: t.heading,
+          course: t.course,
+        }));
+      }
+
+      if (
+        controller.signal.aborted ||
+        this.liveTankersAbort !== controller
+      ) {
         return;
       }
-      const flat = zones.flatMap((z) => z.tankers).map((t) => ({
-        mmsi: t.mmsi,
-        lat: t.lat,
-        lon: t.lon,
-        speed: t.speed,
-        shipType: t.shipType,
-        name: t.name,
-      }));
+
       this.liveTankers = flat;
       this.updateLayers();
     } catch {
@@ -7927,12 +10209,35 @@ export class DeckGLMap {
 
   private manageAircraftTimer(enabled: boolean): void {
     if (enabled) {
+      let timerStartedNow = false;
+
       if (!this.aircraftFetchTimer) {
         this.aircraftFetchTimer = setInterval(() => {
           this.lastAircraftFetchCenter = null; // force refresh on poll
           this.fetchViewportAircraft();
         }, 120_000); // Match server cache TTL (120s anonymous OpenSky tier)
+
+        timerStartedNow = true;
+      }
+
+      // MapContainer can restore the flights layer immediately after
+      // new DeckGLMap(), before async MapLibre initialization has completed.
+      // fetchViewportAircraft() would silently return while maplibreMap is null,
+      // losing the initial aircraft request until the 120s poll.
+      const fetchAircraftWhenReady = () => {
+        if (this.destroyed || !this.state.layers.flights) return;
+        this.lastAircraftFetchCenter = null;
         this.debouncedFetchAircraft();
+      };
+
+      if (this.maplibreMap) {
+        fetchAircraftWhenReady();
+      } else if (timerStartedNow) {
+        void this.whenReady()
+          .then(fetchAircraftWhenReady)
+          .catch((err) => {
+            console.warn('[aircraft] initial fetch deferred until map ready failed', err);
+          });
       }
     } else {
       // Invalidate any viewport request that can still resolve after the
@@ -8273,8 +10578,103 @@ export class DeckGLMap {
       updateHotspotEscalation(h.id, matchCount, h.hasBreaking || false, velocity);
     });
 
+    // Keep the conflict-zone layer synchronized with the same live news feed.
+    this.updateConflictZoneActivity(news);
+
     this.render();
     this.syncPulseAnimation();
+  }
+
+  /**
+   * Derive live conflict-zone intensity from recent news.
+   *
+   * high:
+   *   - 2+ geographically relevant headlines during the last 2 hours, OR
+   *   - 5+ during the last 24 hours
+   *
+   * medium:
+   *   - at least 1 during the last 2 hours, OR
+   *   - 2+ during the last 24 hours
+   *
+   * low:
+   *   - registered conflict zone with little/no fresh activity
+   *
+   * Generic military words are deliberately excluded as sole identifiers so
+   * an unrelated "missile" or "drone" story cannot activate every zone.
+   */
+  private updateConflictZoneActivity(news: NewsItem[]): void {
+    const now = Date.now();
+    const twoHoursMs = 2 * 60 * 60 * 1000;
+    const twentyFourHoursMs = 24 * 60 * 60 * 1000;
+
+    const genericTerms = new Set([
+      'war',
+      'conflict',
+      'attack',
+      'attacks',
+      'airstrike',
+      'airstrikes',
+      'strike',
+      'strikes',
+      'missile',
+      'missiles',
+      'drone',
+      'drones',
+      'military',
+      'border',
+      'ship',
+      'shipping',
+    ]);
+
+    const recentNews = news.filter((item) => {
+      const published = item.pubDate?.getTime?.();
+      return Number.isFinite(published)
+        && published <= now
+        && now - published <= twentyFourHoursMs;
+    });
+
+    const next = new Map<string, 'high' | 'medium' | 'low'>();
+
+    for (const zone of CONFLICT_ZONES) {
+      const identifyingKeywords = (zone.keywords ?? []).filter(
+        (keyword) => !genericTerms.has(keyword.trim().toLowerCase()),
+      );
+
+      if (identifyingKeywords.length === 0) {
+        next.set(zone.id, 'low');
+        continue;
+      }
+
+      let matches2h = 0;
+      let matches24h = 0;
+
+      for (const item of recentNews) {
+        const tokens = tokenizeForMatch(item.title);
+
+        if (!matchesAnyKeyword(tokens, identifyingKeywords)) {
+          continue;
+        }
+
+        matches24h += 1;
+
+        const age = now - item.pubDate.getTime();
+        if (age <= twoHoursMs) {
+          matches2h += 1;
+        }
+      }
+
+      let intensity: 'high' | 'medium' | 'low' = 'low';
+
+      if (matches2h >= 2 || matches24h >= 5) {
+        intensity = 'high';
+      } else if (matches2h >= 1 || matches24h >= 2) {
+        intensity = 'medium';
+      }
+
+      next.set(zone.id, intensity);
+    }
+
+    this.conflictZoneDynamicIntensity = next;
   }
 
   /** Get news items related to a hotspot by keyword matching */

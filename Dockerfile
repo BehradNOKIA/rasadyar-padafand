@@ -99,11 +99,14 @@ COPY --from=builder /app/data ./data
 COPY --from=builder /app/dist /usr/share/nginx/html
 # Nginx + supervisord configs
 COPY docker/nginx.conf /etc/nginx/nginx.conf.template
-COPY docker/supervisord.conf /etc/supervisor/conf.d/worldmonitor.conf
+COPY --chmod=644 docker/supervisord.conf /etc/supervisor/conf.d/worldmonitor.conf
 COPY docker/entrypoint.sh /app/entrypoint.sh
 COPY docker/render-nginx-realip.mjs /app/render-nginx-realip.mjs
 COPY docker/validate-session-secret.mjs /app/validate-session-secret.mjs
-RUN chmod +x /app/entrypoint.sh
+RUN chmod 755 /etc/supervisor /etc/supervisor/conf.d && \
+    chmod 644 /etc/supervisor/conf.d/worldmonitor.conf && \
+    chmod 644 /etc/nginx/nginx.conf.template && \
+    chmod 755 /app/entrypoint.sh
 # Ensure writable dirs for non-root
 RUN chown -R appuser:appgroup /app /tmp/nginx-client-body /tmp/nginx-proxy \
     /tmp/nginx-fastcgi /tmp/nginx-uwsgi /tmp/nginx-scgi /var/log/supervisor \

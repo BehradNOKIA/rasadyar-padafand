@@ -2936,6 +2936,7 @@ export class DataLoaderManager implements AppModule {
   }
 
   async loadIntelligenceSignals(): Promise<void> {
+    console.log("### INTELLIGENCE SIGNALS STARTED ###");
     const _desktopLocked = isDesktopRuntime() && !hasPremiumAccess();
     const tasks: Promise<void>[] = [];
 
@@ -3010,6 +3011,8 @@ export class DataLoaderManager implements AppModule {
 
     tasks.push((async () => {
       try {
+        console.log("### MILITARY DATA LOADER ENTERED ###");
+
         const militaryVessels = await getMilitaryVesselsModule();
         if (militaryVessels.isMilitaryVesselTrackingConfigured()) {
           militaryVessels.initMilitaryVesselStream();

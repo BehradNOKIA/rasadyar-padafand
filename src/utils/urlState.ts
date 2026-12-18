@@ -41,7 +41,6 @@ const LAYER_KEYS: (keyof MapLayers)[] = [
   'resilienceScore',
 ];
 
-const TIME_RANGES: TimeRange[] = ['1h', '6h', '24h', '48h', '7d', 'all'];
 const VIEW_VALUES: MapView[] = ['global', 'america', 'mena', 'eu', 'asia', 'latam', 'africa', 'oceania'];
 
 export interface ParsedMapUrlState {
@@ -89,7 +88,7 @@ export function parseMapUrlState(
   const zoom = parseClampedFloatParam(params, 'zoom', 1, 10);
   const lat = parseClampedFloatParam(params, 'lat', -90, 90);
   const lon = parseClampedFloatParam(params, 'lon', -180, 180);
-  const timeRange = parseEnumParam(params, 'timeRange', TIME_RANGES);
+  const timeRange: TimeRange | undefined = undefined;
 
   const countryParam = params.get('country');
   const country = countryParam && /^[A-Z]{2}$/i.test(countryParam.trim()) ? countryParam.trim().toUpperCase() : undefined;
@@ -174,7 +173,7 @@ export function buildMapUrl(
 
   params.set('zoom', state.zoom.toFixed(2));
   params.set('view', state.view);
-  params.set('timeRange', state.timeRange);
+  // Rasadyar always starts in the last 1 hour; do not persist timeRange in URL.
 
   const activeLayers = LAYER_KEYS.filter((layer) => state.layers[layer]);
   params.set('layers', activeLayers.length > 0 ? activeLayers.join(',') : 'none');

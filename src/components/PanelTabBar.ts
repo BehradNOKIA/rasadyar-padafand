@@ -84,6 +84,8 @@ export class PanelTabBar {
   private addBtn: HTMLButtonElement | null = null;
   private addLock: TabAddLock | null = null;
   private notice: HTMLElement | null = null;
+  private updateProgress: HTMLElement | null = null;
+  private updatePollingTimer: number | null = null;
   private activeRasadyarNav: RasadyarNavKey = 'overview';
   private readonly liveRegion: HTMLElement;
   private readonly onNoticeOutsideClick: (event: MouseEvent) => void;
@@ -249,29 +251,51 @@ export class PanelTabBar {
     }
   }
 
+
+  private showUpdateProgress(progress: number, stage: string): void {
+    if (!this.updateProgress) {
+      this.updateProgress = document.createElement('div');
+      this.element.appendChild(this.updateProgress);
+    }
+    this.updateProgress.innerHTML = `
+      <div>بروزرسانی رصدیار</div>
+      <div style="height:8px;background:#ddd">
+        <div style="width:${progress}%;height:100%;background:#2563eb"></div>
+      </div>
+      <div>${progress}% - ${stage}</div>`;
+  }
+
+  private hideUpdateProgress(): void {
+    this.updateProgress?.remove();
+    this.updateProgress = null;
+    if (this.updatePollingTimer) {
+      window.clearInterval(this.updatePollingTimer);
+      this.updatePollingTimer = null;
+    }
+  }
+
+  private async pollUpdateStatus(): Promise<void> {
+    const response = await fetch(
+      '/api/rasadyar-auth/system/update-status',
+      { credentials: 'include' },
+    );
+    if (!response.ok) return;
+    const status = await response.json();
+    this.showUpdateProgress(
+      Number(status.progress ?? 0),
+      String(status.stage ?? 'در حال بروزرسانی'),
+    );
+  }
+
   private async requestLatestVersion(): Promise<void> {
     if (!this.isSuperAdmin()) {
       window.alert('فقط مدیر اصلی اجازه بروزرسانی سامانه را دارد.');
       return;
     }
 
-    const confirmed = window.confirm(
-      'آخرین نسخه شاخه main از مخزن رسمی رصدیار دریافت و روی سرور نصب شود؟\n\n' +
-        'در زمان بروزرسانی ممکن است سامانه برای مدت کوتاهی در دسترس نباشد.',
-    );
+    if (!window.confirm('آخرین نسخه شاخه main دریافت و نصب شود؟')) return;
 
-    if (!confirmed) return;
-
-    const button = this.tablistEl.querySelector<HTMLButtonElement>(
-      '[data-rasadyar-section="latest-version"].rasadyar-nav-button',
-    );
-
-    const oldText = button?.textContent ?? 'آخرین ورژن';
-
-    if (button) {
-      button.disabled = true;
-      button.textContent = 'در حال بروزرسانی...';
-    }
+    this.showUpdateProgress(0, 'شروع بروزرسانی');
 
     try {
       const response = await fetch('/api/rasadyar-auth/system/update', {
@@ -281,59 +305,28 @@ export class PanelTabBar {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          repository: 'https://github.com/BehradNOKIA/rasadyar-padafand.git',
-          branch: 'main',
+          repository:
+            'https://github.com/BehradNOKIA/rasadyar-padafand.git',
+          branch:
+            'main',
         }),
       });
 
-      let result: {
-        ok?: boolean;
-        message?: string;
-        code?: string;
-        latestVersion?: string;
-      } = {};
-
-      try {
-        result = (await response.json()) as typeof result;
-      } catch {
-        result = {};
-      }
+      const result = await response.json();
 
       if (!response.ok || result.ok === false) {
-        if (response.status === 401) {
-          throw new Error('نشست مدیریتی معتبر نیست. دوباره وارد سامانه شوید.');
-        }
-
-        if (response.status === 403) {
-          throw new Error('فقط مدیر اصلی اجازه بروزرسانی سامانه را دارد.');
-        }
-
-        if (response.status === 404) {
-          throw new Error('سرویس بروزرسانی سمت سرور هنوز فعال نشده است.');
-        }
-
-        throw new Error(result.message || result.code || 'شروع بروزرسانی ناموفق بود.');
+        throw new Error(result.message || 'خطا در شروع بروزرسانی');
       }
 
-      window.alert(
-        result.message ||
-          (result.latestVersion
-            ? `بروزرسانی نسخه ${result.latestVersion} با موفقیت آغاز شد.`
-            : 'فرآیند دریافت و نصب آخرین نسخه با موفقیت آغاز شد.'),
+      this.updatePollingTimer = window.setInterval(
+        () => void this.pollUpdateStatus(),
+        2000,
       );
     } catch (error) {
-      console.error('Unable to start Rasadyar update:', error);
-
+      this.hideUpdateProgress();
       window.alert(
-        error instanceof Error
-          ? error.message
-          : 'خطا در شروع بروزرسانی سامانه.',
+        error instanceof Error ? error.message : 'خطا',
       );
-    } finally {
-      if (button) {
-        button.disabled = false;
-        button.textContent = oldText;
-      }
     }
   }
 
@@ -377,6 +370,9 @@ export class PanelTabBar {
     this.applyAddLock();
 
     this.element.replaceChildren(this.tablistEl, addBtn, this.liveRegion);
+    if (this.updateProgress) {
+      this.element.appendChild(this.updateProgress);
+    }
   }
 
   private renderRasadyarNavItem(

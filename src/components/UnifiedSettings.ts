@@ -1139,6 +1139,14 @@ export class UnifiedSettings {
     const panelSettings = this.draftPanelSettings;
     let entries = Object.entries(panelSettings)
       .filter(([key]) => key !== 'runtime-config' || this.config.isDesktopApp)
+      .filter(([key]) =>
+        SITE_VARIANT !== 'full' ||
+        isPanelInVariantDefaults(key) ||
+        (
+          this.config.isDesktopApp &&
+          key === 'runtime-config'
+        )
+      )
       .filter(([key]) => !key.startsWith('cw-'));
 
     if (this.activePanelCategory !== 'all') {
