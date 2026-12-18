@@ -598,10 +598,10 @@ textarea {
 
     /*
        Docked to the application frame:
-       40px reserved top slot + 66px application header.
+       66px application header; add space only for a populated banner.
        This keeps the rail below the header instead of floating over it.
     */
-    top: 106px !important;
+    top: var(--rs-sidebar-top, 66px) !important;
     right: 0 !important;
     bottom: 48px !important;
     left: auto !important;
@@ -2229,8 +2229,8 @@ input {
 
         width: 100% !important;
 
-        height: 50vh !important;
-        min-height: 350px !important;
+        height: clamp(300px, 46vh, 640px) !important;
+        min-height: 300px !important;
         max-height: 90vh !important;
 
         flex: 0 0 auto !important;
@@ -2249,8 +2249,8 @@ input {
 
         top: auto !important;
 
-        height: 50vh !important;
-        min-height: 350px !important;
+        height: clamp(300px, 46vh, 640px) !important;
+        min-height: 300px !important;
         max-height: 90vh !important;
 
         z-index: 1 !important;
@@ -2651,3 +2651,28 @@ html .dashboard-tabs-bar {
     overflow: hidden !important;
     scrollbar-width: none !important;
 }
+
+/* RASADYAR-UI-002: reclaim unused shell space without hiding live banners. */
+html.wm-pro-banner-reserved #proBannerSlot:empty {
+    min-height: 0;
+}
+@media (min-width: 1151px) {
+    #panelTabsMount { min-height: 0; }
+    html:has(#proBannerSlot:not(:empty)) {
+        --rs-sidebar-top: calc(66px + var(--wm-pro-banner-slot-height, 40px));
+    }
+    html:has(.tauri-titlebar) {
+        --rs-sidebar-top: 94px;
+    }
+    html:has(.tauri-titlebar):has(#proBannerSlot:not(:empty)) {
+        --rs-sidebar-top: calc(94px + var(--wm-pro-banner-slot-height, 40px));
+    }
+}
+@media (min-width: 900px) {
+    .main-content > #mapSection.hidden { display: none !important; }
+    .main-content > #mapSection.collapsed:not(.live-news-fullscreen) {
+        height: auto !important;
+        min-height: 0 !important;
+    }
+}
+
